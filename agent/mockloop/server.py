@@ -8,14 +8,16 @@ from datetime import date, datetime
 from pathlib import Path
 
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from livekit import api
+from loguru import logger
 from pydantic import BaseModel
 
-from mockloop import auth, config
+from mockloop import auth, billing, config
 from mockloop.bot import run_interview
 from mockloop.interview.companies import LEVELS, MODES, ROLES, SessionConfig
+from mockloop.ops import ledger
 from mockloop.resume import (
     PROFILE_DIR,
     extract_claims,
@@ -33,6 +35,8 @@ app.add_middleware(
 )
 
 auth.init_db()
+billing.init_db()
+ledger.init_db()
 
 _bot_tasks: set[asyncio.Task] = set()
 
@@ -70,9 +74,11 @@ class LoginRequest(BaseModel):
 @app.post("/auth/signup")
 async def auth_signup(req: SignupRequest):
     try:
-        return auth.signup(req.email, req.name, req.password)
+        res = auth.signup(req.email, req.name, req.password)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    billing.grant_signup(res["user_id"])
+    return res
 
 
 @app.post("/auth/login")
@@ -110,13 +116,25 @@ async def create_session(
     session_id = uuid.uuid4().hex[:12]
     room = f"mockloop-{session_id}"
 
+    if not billing.consume(user["id"], session_id):
+        raise HTTPException(
+            status_code=402, detail="no interview credits — grab a pack to continue"
+        )
+
     bot = asyncio.create_task(
         run_interview(
             room, _token("interviewer", room), session_id, cfg, user_id=user["id"]
         )
     )
     _bot_tasks.add(bot)
-    bot.add_done_callback(_bot_tasks.discard)
+
+    def _bot_done(t: asyncio.Task, user_id: str = user["id"], sid: str = session_id):
+        _bot_tasks.discard(t)
+        if not t.cancelled() and t.exception() is not None:
+            logger.opt(exception=t.exception()).error(f"[{sid}] bot crashed")
+            billing.refund(user_id, sid)
+
+    bot.add_done_callback(_bot_done)
 
     return {
         "url": config.LIVEKIT_URL,
@@ -127,12 +145,84 @@ async def create_session(
     }
 
 
+@app.get("/billing")
+async def get_billing(user: dict = Depends(require_user)):
+    # Idempotent grant grandfathers accounts that predate billing.
+    billing.grant_signup(user["id"])
+    return {
+        "balance": billing.balance(user["id"]),
+        "offers": billing.OFFERS,
+        "payments_enabled": billing.payments_enabled(),
+    }
+
+
+class CheckoutRequest(BaseModel):
+    offer_id: str
+
+
+@app.post("/billing/checkout")
+async def billing_checkout(req: CheckoutRequest, user: dict = Depends(require_user)):
+    if not billing.payments_enabled():
+        raise HTTPException(status_code=503, detail="payments not configured yet")
+    try:
+        return {"url": billing.create_checkout(user["id"], req.offer_id)}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/billing/webhook")
+async def billing_webhook(request: Request):
+    payload = await request.body()
+    signature = request.headers.get("stripe-signature", "")
+    try:
+        billing.handle_webhook(payload, signature)
+    except Exception:
+        logger.exception("stripe webhook rejected")
+        raise HTTPException(status_code=400, detail="invalid webhook")
+    return {"ok": True}
+
+
+@app.get("/ops/ledger")
+async def ops_ledger(limit: int = 50):
+    """Public transparency feed: what the ops agents decided (redacted)."""
+    return {"stats": ledger.stats(), "entries": ledger.recent(min(limit, 200))}
+
+
 @app.get("/report/{session_id}")
 async def get_report(session_id: str, user: dict = Depends(require_user)):
     path = Path(config.REPORTS_DIR) / user["id"] / f"{session_id}.json"
     if not path.exists():
         raise HTTPException(status_code=404, detail="report not ready")
     return json.loads(path.read_text())
+
+
+MODE_LABELS = {"behavioral": "behavioral", "dsa": "verbal DSA", "rapid": "rapid check"}
+
+
+@app.get("/sessions")
+async def list_sessions(user: dict = Depends(require_user)):
+    reports_dir = Path(config.REPORTS_DIR) / user["id"]
+    if not reports_dir.exists():
+        return {"sessions": []}
+    out = []
+    for path in sorted(
+        reports_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
+    )[:12]:
+        try:
+            data = json.loads(path.read_text())
+            meta = data.get("meta", {})
+            out.append(
+                {
+                    "session_id": path.stem,
+                    "readiness": data["report"]["readiness_score"],
+                    "interviewer": meta.get("interviewer", "—"),
+                    "mode": MODE_LABELS.get(meta.get("mode", ""), meta.get("mode", "session")),
+                    "at": datetime.fromtimestamp(path.stat().st_mtime).isoformat(),
+                }
+            )
+        except (KeyError, json.JSONDecodeError):
+            continue
+    return {"sessions": out}
 
 
 ALLOWED_RESUME_SUFFIXES = {".pdf", ".docx", ".txt", ".md"}

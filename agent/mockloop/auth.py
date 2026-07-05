@@ -85,6 +85,14 @@ def login(email: str, password: str) -> dict:
     return {"token": token, "user_id": row["id"], "name": row["name"]}
 
 
+def get_user(user_id: str) -> dict | None:
+    with _db() as db:
+        row = db.execute(
+            "SELECT id, email, name FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
 def user_for_token(token: str) -> dict | None:
     with _db() as db:
         row = db.execute(

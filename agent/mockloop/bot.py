@@ -28,9 +28,10 @@ from pipecat.services.deepgram.stt import DeepgramSTTService
 from pipecat.services.llm_service import FunctionCallParams
 from pipecat.transports.livekit.transport import LiveKitParams, LiveKitTransport
 
-from mockloop import config
+from mockloop import auth, config
 from mockloop.interview.companies import Persona, SessionConfig
 from mockloop.interview.evaluator import Evaluator, save_report
+from mockloop.ops.success_agent import run_followup
 from mockloop.interview.questions import Concept, Question, pick_concepts, pick_question
 from mockloop.interview.stages import (
     BEHAVIORAL_LOOP,
@@ -314,10 +315,20 @@ async def run_interview(
             return
         try:
             report = await Evaluator().score_interview(transcript, case)
-            path = save_report(session_id, report, case, user_id)
+            meta = {
+                "mode": cfg.mode,
+                "interviewer": cfg.persona.interviewer,
+                "company": cfg.persona.company,
+            }
+            path = save_report(session_id, report, case, user_id, meta)
             logger.info(f"[{session_id}] report written to {path}")
         except Exception:
             logger.exception(f"[{session_id}] evaluator failed")
+            return
+        user = auth.get_user(user_id)
+        if user is not None:
+            # Ops layer: the success agent decides this customer's follow-up.
+            await run_followup(user, session_id, report, cfg.mode)
 
     async def _advance_stage(params: FunctionCallParams) -> None:
         if stages.is_last:

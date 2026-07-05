@@ -13,6 +13,11 @@ const AGENT_SERVER =
   process.env.NEXT_PUBLIC_AGENT_SERVER ?? "http://localhost:8000";
 
 type Auth = { token: string; name: string };
+type Billing = {
+  balance: number;
+  offers: { id: string; sessions: number; usd_cents: number; label: string }[];
+  payments_enabled: boolean;
+};
 type Session = {
   url: string;
   token: string;
@@ -43,6 +48,13 @@ type ClaimsGraph = {
   name: string | null;
   projects: { name: string; probes: string[] }[];
   employment: { company: string; role: string; probes: string[] }[];
+};
+type RecentCall = {
+  session_id: string;
+  readiness: number;
+  interviewer: string;
+  mode: string;
+  at: string;
 };
 
 const COMPANIES = [
@@ -287,33 +299,58 @@ function ReportView({
         {report && (
           <>
             <div className="dim mono">debrief</div>
-            <h1 style={{ margin: "0.3rem 0" }}>
-              Readiness {report.readiness_score}
-              <span className="dim" style={{ fontSize: "1rem" }}>
-                /100
-              </span>
-            </h1>
-            <p className="dim">{report.summary}</p>
-            <div className="comps">
-              {report.competencies.map((c) => (
-                <div key={c.competency} className="comp">
-                  <span>{c.competency.replace("_", " ")}</span>
-                  <strong>{c.score}/5</strong>
+            <div className="debrief">
+              <div className="dleft">
+                <div className="label">Readiness</div>
+                <div className="big" style={{ fontSize: "3rem" }}>
+                  {report.readiness_score}
+                  <span className="dim" style={{ fontSize: "1rem" }}>
+                    /100
+                  </span>
                 </div>
-              ))}
-            </div>
-            {report.gaps.length > 0 && (
-              <>
-                <div className="dim mono" style={{ marginTop: "1rem" }}>
-                  work on
-                </div>
-                <ul>
-                  {report.gaps.map((g) => (
-                    <li key={g}>{g}</li>
+                <div className="comprows">
+                  {report.competencies.map((c) => (
+                    <div key={c.competency} className="comprow">
+                      <span>{c.competency.replace("_", " ")}</span>
+                      <span
+                        style={{
+                          color:
+                            c.score >= 4
+                              ? "#5ee9b5"
+                              : c.score <= 2
+                                ? "#f09595"
+                                : "#c9c9d1",
+                        }}
+                      >
+                        {c.score}/5
+                      </span>
+                    </div>
                   ))}
-                </ul>
-              </>
-            )}
+                </div>
+              </div>
+              <div className="dright">
+                <div className="dcard">
+                  <div className="label">Summary</div>
+                  <p>{report.summary}</p>
+                </div>
+                {report.gaps.length > 0 && (
+                  <div className="dcard amber">
+                    <div className="label amber">Work on</div>
+                    <ul>
+                      {report.gaps.map((g) => (
+                        <li key={g}>{g}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {report.next_drills.length > 0 && (
+                  <div className="dcard green">
+                    <div className="label green">Next drill</div>
+                    <p>{report.next_drills[0]}</p>
+                  </div>
+                )}
+              </div>
+            </div>
           </>
         )}
         <button className="cta" onClick={onDone}>
@@ -327,6 +364,9 @@ function ReportView({
 export default function Home() {
   const [auth, setAuth] = useState<Auth | null | undefined>(undefined);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [billing, setBilling] = useState<Billing | null>(null);
+  const [recent, setRecent] = useState<RecentCall[]>([]);
+  const [showBuy, setShowBuy] = useState(false);
   const [graph, setGraph] = useState<ClaimsGraph | null>(null);
   const [mode, setMode] = useState("dsa");
   const [companyIdx, setCompanyIdx] = useState(1);
@@ -343,6 +383,11 @@ export default function Home() {
   useEffect(() => {
     const saved = localStorage.getItem("mockloop_auth");
     setAuth(saved ? JSON.parse(saved) : null);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("purchase") === "success") {
+      setQuip("payment received — credits added to your account");
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, []);
 
   const signOut = useCallback(() => {
@@ -354,13 +399,17 @@ export default function Home() {
 
   const refresh = useCallback(async (a: Auth) => {
     try {
-      const [s, r] = await Promise.all([
+      const [s, r, b, h] = await Promise.all([
         fetch(`${AGENT_SERVER}/stats`, { headers: authHeaders(a) }),
         fetch(`${AGENT_SERVER}/resume`, { headers: authHeaders(a) }),
+        fetch(`${AGENT_SERVER}/billing`, { headers: authHeaders(a) }),
+        fetch(`${AGENT_SERVER}/sessions`, { headers: authHeaders(a) }),
       ]);
       if (s.status === 401) return signOut();
       setStats(s.ok ? await s.json() : null);
       setGraph(r.ok ? await r.json() : null);
+      setBilling(b.ok ? await b.json() : null);
+      setRecent(h.ok ? (await h.json()).sessions : []);
     } catch {}
   }, [signOut]);
 
@@ -392,12 +441,33 @@ export default function Home() {
         body: JSON.stringify({ mode, company: persona.key, level, role }),
       });
       const body = await res.json();
+      if (res.status === 402) setShowBuy(true);
       if (!res.ok) throw new Error(body.detail ?? `error ${res.status}`);
       setSession(body);
     } catch (err) {
       setError(`${err}`.replace("Error: ", ""));
     }
   }, [auth, mode, persona.key, level, role]);
+
+  const buy = useCallback(
+    async (offerId: string) => {
+      if (!auth) return;
+      setError("");
+      try {
+        const res = await fetch(`${AGENT_SERVER}/billing/checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders(auth) },
+          body: JSON.stringify({ offer_id: offerId }),
+        });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.detail ?? `error ${res.status}`);
+        window.location.href = body.url;
+      } catch (err) {
+        setError(`${err}`.replace("Error: ", ""));
+      }
+    },
+    [auth]
+  );
 
   const decline = useCallback(() => {
     setQuip(
@@ -457,8 +527,21 @@ export default function Home() {
     );
 
   const trend = stats?.trend ?? [];
-  const bars = trend.slice(-6);
-  const maxBar = Math.max(...bars, 1);
+  const lo = Math.min(...trend);
+  const hi = Math.max(...trend);
+  const trendPts = trend
+    .map((v, i) => {
+      const x = (i / Math.max(trend.length - 1, 1)) * 220;
+      const y = hi === lo ? 23 : 40 - ((v - lo) / (hi - lo)) * 34;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  const probeWindow =
+    probes.length > 0
+      ? [0, 1, 2].slice(0, Math.min(3, probes.length)).map(
+          (o) => probes[(probeIdx + o) % probes.length]
+        )
+      : [];
 
   return (
     <main className="home">
@@ -472,6 +555,14 @@ export default function Home() {
       <div className="topbar">
         <span className="wordmark">mockloop</span>
         <span className="dim" style={{ fontSize: "0.72rem" }}>
+          {billing != null && (
+            <button
+              className="linkbtn amber"
+              onClick={() => setShowBuy((v) => !v)}
+            >
+              {billing.balance} credit{billing.balance === 1 ? "" : "s"}
+            </button>
+          )}{" "}
           {auth.name} · {level.split(" ")[0]} · {role.toLowerCase()}{" "}
           <button className="linkbtn" onClick={signOut}>
             sign out
@@ -479,125 +570,193 @@ export default function Home() {
         </span>
       </div>
 
-      <div className="bento">
-        <div className="tile hero">
-          <div
-            className="avatar"
-            style={{ background: persona.bg, color: persona.fg }}
-          >
-            {persona.who[0]}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="dim" style={{ fontSize: "0.72rem" }}>
-              incoming interview…
+      <div className="layout">
+        <div className="col">
+          <div className="tile hero">
+            <div
+              className="avatar"
+              style={{ background: persona.bg, color: persona.fg }}
+            >
+              {persona.who[0]}
             </div>
-            <div className="heroname">
-              {persona.who} · {persona.label}
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="dim" style={{ fontSize: "0.72rem" }}>
+                incoming interview…
+              </div>
+              <div className="heroname">
+                {persona.who} · {persona.label}
+              </div>
+              <div className="tagline">{TAGLINES[mode]?.(!!graph) ?? ""}</div>
             </div>
-            <div className="tagline">
-              {TAGLINES[mode]?.(!!graph) ?? ""}
+            <div className="callbtns">
+              <button
+                className="ring red"
+                onClick={decline}
+                aria-label="Decline"
+              >
+                ✕
+              </button>
+              <button
+                className="ring green"
+                onClick={accept}
+                aria-label="Accept"
+              >
+                ✓
+              </button>
             </div>
           </div>
-          <div className="callbtns">
-            <button className="ring red" onClick={decline} aria-label="Decline">
-              ✕
-            </button>
-            <button className="ring green" onClick={accept} aria-label="Accept">
-              ✓
-            </button>
-          </div>
-        </div>
 
-        <div className="tile">
-          <div className="label">Readiness</div>
-          <div className="big">
-            {stats?.readiness ?? "—"}{" "}
-            {stats?.delta != null && (
-              <span className={stats.delta >= 0 ? "pos" : "neg"}>
-                {stats.delta >= 0 ? "+" : ""}
-                {stats.delta}
-              </span>
-            )}
-          </div>
-          {bars.length > 1 ? (
-            <div className="bars">
-              {bars.map((v, i) => (
-                <span
-                  key={i}
-                  style={{
-                    height: `${8 + (v / maxBar) * 18}px`,
-                    background: i >= bars.length - 2 ? "#5ee9b5" : "#3a3a44",
-                  }}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="dim tiny">first call sets your baseline</div>
-          )}
-        </div>
-
-        <div
-          className="tile amber clickable"
-          onClick={() =>
-            graph
-              ? setProbeIdx((i) => (i + 1) % Math.max(probes.length, 1))
-              : fileRef.current?.click()
-          }
-        >
-          <div className="label amber">
-            {graph ? "They will ask" : "Unlock the cross-exam"}
-          </div>
-          <div className="amberbody">
-            {uploading
-              ? "Reading your resume like a bar-raiser…"
-              : graph
-                ? probes[probeIdx] ?? "Upload a richer resume"
-                : "Upload your resume — every claim becomes a question."}
-          </div>
-          <div className="label amber">
-            {graph ? (
-              <>
-                {probeIdx + 1}/{probes.length} · tap for next ·{" "}
-                <span
-                  className="linkbtn amber"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    fileRef.current?.click();
-                  }}
+          <div className="duo">
+            <div className="tile">
+              <div className="rowsplit">
+                <span className="label">Readiness</span>
+                {stats?.delta != null && (
+                  <span
+                    className="tiny"
+                    style={{ color: stats.delta >= 0 ? "#5ee9b5" : "#f09595" }}
+                  >
+                    {stats.delta >= 0 ? "+" : ""}
+                    {stats.delta} this week
+                  </span>
+                )}
+              </div>
+              <div className="big">{stats?.readiness ?? "—"}</div>
+              {trend.length > 1 ? (
+                <svg
+                  className="trend"
+                  viewBox="0 0 220 46"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
                 >
-                  re-upload
-                </span>
-              </>
+                  <polyline
+                    points={trendPts}
+                    fill="none"
+                    stroke="#5ee9b5"
+                    strokeWidth="2"
+                  />
+                </svg>
+              ) : (
+                <div className="dim tiny" style={{ marginTop: "auto" }}>
+                  first call sets your baseline
+                </div>
+              )}
+            </div>
+            <div className="tile">
+              <div className="label">Recent calls</div>
+              <div className="recent">
+                {recent.length > 0 ? (
+                  recent.slice(0, 4).map((r) => (
+                    <button
+                      key={r.session_id}
+                      className="recentrow"
+                      onClick={() => setEndedSession(r.session_id)}
+                    >
+                      <span>
+                        {r.interviewer} · {r.mode}
+                      </span>
+                      <span
+                        style={{
+                          color:
+                            r.readiness >= 75
+                              ? "#5ee9b5"
+                              : r.readiness >= 60
+                                ? "#c9c9d1"
+                                : "#f09595",
+                        }}
+                      >
+                        {r.readiness}
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <div className="dim tiny">your debriefs will land here</div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="col side">
+          <div
+            className="tile amber clickable"
+            onClick={() =>
+              graph
+                ? setProbeIdx((i) => (i + 3) % Math.max(probes.length, 1))
+                : fileRef.current?.click()
+            }
+          >
+            <div className="rowsplit">
+              <span className="label amber">
+                {graph ? "They will ask" : "Unlock the cross-exam"}
+              </span>
+              {graph && (
+                <span className="label amber">{probes.length} probes</span>
+              )}
+            </div>
+            {uploading ? (
+              <div className="amberbody">
+                Reading your resume like a bar-raiser…
+              </div>
+            ) : graph ? (
+              <div className="probelist">
+                {probeWindow.map((p, i) => (
+                  <div key={`${probeIdx}-${i}`} className="proberow">
+                    {p}
+                  </div>
+                ))}
+              </div>
             ) : (
-              "pdf · docx · txt"
+              <div className="amberbody">
+                Upload your resume — every claim becomes a question.
+              </div>
             )}
+            <div className="label amber">
+              {graph ? (
+                <>
+                  tap for next ·{" "}
+                  <span
+                    className="linkbtn amber"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileRef.current?.click();
+                    }}
+                  >
+                    re-upload
+                  </span>
+                </>
+              ) : (
+                "pdf · docx · txt"
+              )}
+            </div>
+          </div>
+
+          <div className="tile green slim">
+            <div className="label green">Drill of the day</div>
+            <div className="greenbody">
+              {stats?.weakest
+                ? (DRILLS[stats.weakest] ?? stats.weakest.replace("_", " ")) +
+                  (stats.weakest_avg != null
+                    ? ` ${stats.weakest_avg}/5 rolling.`
+                    : "")
+                : "Finish one session and I'll find your weak spot."}
+            </div>
+          </div>
+
+          <div className="tile purple slim streakrow">
+            <span className="streaknum">{stats?.streak ?? 0}</span>
+            <span className="label purple" style={{ flex: 1, margin: 0 }}>
+              day streak · {stats?.xp ?? 0} xp
+            </span>
+            <span className="xpbar" style={{ width: "80px" }}>
+              <span
+                style={{ width: `${((stats?.xp ?? 0) % 200) / 2}%` }}
+              />
+            </span>
           </div>
         </div>
+      </div>
 
-        <div className="tile green">
-          <div className="label green">Drill of the day</div>
-          <div className="greenbody">
-            {stats?.weakest
-              ? DRILLS[stats.weakest] ?? stats.weakest.replace("_", " ")
-              : "Finish one session and I'll find your weak spot."}
-          </div>
-          {stats?.weakest_avg != null && (
-            <div className="label green">{stats.weakest_avg}/5 rolling</div>
-          )}
-        </div>
-
-        <div className="tile purple">
-          <div className="label purple">Streak</div>
-          <div className="big" style={{ color: "#f1edff" }}>
-            {stats?.streak ?? 0}{" "}
-            <span className="label purple">days · {stats?.xp ?? 0} xp</span>
-          </div>
-          <div className="xpbar">
-            <div style={{ width: `${((stats?.xp ?? 0) % 200) / 2}%` }} />
-          </div>
-        </div>
-
-        <div className="tile bar">
+      <div className="tile bar">
           <span className="dim tiny">Round:</span>
           {[
             { k: "behavioral", label: "Behavioral · resume", need: !!graph },
@@ -637,10 +796,25 @@ export default function Home() {
             ))}
           </select>
         </div>
-      </div>
 
       {(quip || error) && (
         <div className={error ? "err" : "quip"}>{error || quip}</div>
+      )}
+      {showBuy && (
+        <div className="quip">
+          {billing?.payments_enabled
+            ? billing.offers.map((o) => (
+                <button
+                  key={o.id}
+                  className="linkbtn amber"
+                  style={{ marginRight: "0.9rem" }}
+                  onClick={() => buy(o.id)}
+                >
+                  {o.label} — ${(o.usd_cents / 100).toFixed(0)}
+                </button>
+              ))
+            : "payments open soon — session packs will be available right here"}
+        </div>
       )}
     </main>
   );

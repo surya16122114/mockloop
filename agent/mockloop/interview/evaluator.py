@@ -141,11 +141,15 @@ class Evaluator:
 
 
 def save_report(
-    session_id: str, report: InterviewReport, case: str, user_id: str
+    session_id: str,
+    report: InterviewReport,
+    case: str,
+    user_id: str,
+    meta: dict | None = None,
 ) -> Path:
     reports_dir = Path(config.REPORTS_DIR) / user_id
     reports_dir.mkdir(parents=True, exist_ok=True)
     path = reports_dir / f"{session_id}.json"
-    payload = {"case": case, "report": report.model_dump()}
+    payload = {"case": case, "meta": meta or {}, "report": report.model_dump()}
     path.write_text(json.dumps(payload, indent=2))
     return path

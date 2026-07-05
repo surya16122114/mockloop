@@ -41,6 +41,19 @@ OPENAI_TTS_VOICE = os.getenv("OPENAI_TTS_VOICE", "alloy")
 GEMINI_INTERVIEWER_MODEL = os.getenv("GEMINI_INTERVIEWER_MODEL", "gemini-2.5-flash")
 GEMINI_EVALUATOR_MODEL = os.getenv("GEMINI_EVALUATOR_MODEL", "gemini-2.5-pro")
 
+# Ops agents (customer success, support, growth) run async off the hot path;
+# routed by LLM_PROVIDER like everything else, one cheap model per provider.
+OPS_MODEL_ANTHROPIC = os.getenv("OPS_MODEL_ANTHROPIC", "claude-haiku-4-5")
+OPS_MODEL_GOOGLE = os.getenv("OPS_MODEL_GOOGLE", "gemini-2.5-flash")
+OPS_MODEL_OPENAI = os.getenv("OPS_MODEL_OPENAI", "gpt-5.4-mini")
+
+# Billing: Stripe Checkout with dynamic price_data — no dashboard products
+# needed. Payments stay disabled (checkout 503s) until the keys are set.
+STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+PUBLIC_WEB_URL = os.getenv("PUBLIC_WEB_URL", "http://localhost:3000")
+FREE_SESSIONS = int(os.getenv("FREE_SESSIONS", "1"))
+
 LIVEKIT_URL = os.getenv("LIVEKIT_URL", "ws://localhost:7880")
 LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY", "devkey")
 LIVEKIT_API_SECRET = os.getenv("LIVEKIT_API_SECRET", "secret")

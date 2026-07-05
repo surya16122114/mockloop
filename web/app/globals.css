@@ -15,9 +15,16 @@ body {
 }
 
 main {
-  max-width: 760px;
+  max-width: 1160px;
   width: 100%;
-  padding: 2.2rem 1.5rem;
+  padding: 1.6rem 2.2rem;
+}
+
+main.home {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 h1 {
@@ -47,7 +54,6 @@ h1 {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 1rem;
   padding: 0 0.2rem;
 }
 
@@ -65,48 +71,65 @@ h1 {
   color: #c9a36a;
 }
 
-.bento {
+.layout {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  flex: 1;
 }
 
 .tile {
   background: #1b1b22;
-  border-radius: 14px;
-  padding: 14px 16px;
+  border-radius: 16px;
+  padding: 16px 18px;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .tile.hero {
-  grid-column: span 2;
   background: #16181e;
-  display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: 14px;
-  padding: 18px;
+  gap: 16px;
+  padding: 22px 24px;
 }
 
 .avatar {
-  width: 56px;
-  height: 56px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.3rem;
+  font-size: 1.5rem;
   font-weight: 600;
   flex-shrink: 0;
 }
 
 .heroname {
-  font-size: 1.1rem;
+  font-size: 1.3rem;
   font-weight: 600;
-  margin: 2px 0;
+  margin: 3px 0;
 }
 
 .tagline {
-  font-size: 0.78rem;
+  font-size: 0.88rem;
   color: #c9a36a;
 }
 
@@ -117,11 +140,11 @@ h1 {
 }
 
 .ring {
-  width: 46px;
-  height: 46px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   border: none;
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   cursor: pointer;
 }
 
@@ -135,38 +158,61 @@ h1 {
   color: #f09595;
 }
 
+.rowsplit {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
 .label {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   color: #8a8a96;
   margin-bottom: 4px;
 }
 
 .big {
-  font-size: 1.9rem;
+  font-size: 2.4rem;
   font-weight: 600;
 }
 
-.big .pos {
-  font-size: 0.8rem;
-  color: #5ee9b5;
+.trend {
+  width: 100%;
+  height: 52px;
+  margin-top: auto;
 }
 
-.big .neg {
-  font-size: 0.8rem;
-  color: #f09595;
-}
-
-.bars {
+.recent {
   display: flex;
-  gap: 4px;
-  align-items: flex-end;
-  margin-top: 8px;
-  height: 28px;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  margin-top: 4px;
 }
 
-.bars span {
-  width: 7px;
-  border-radius: 2px;
+.recentrow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: none;
+  border: none;
+  border-bottom: 1px solid #23252b;
+  color: #c9c9d1;
+  font-size: 0.85rem;
+  padding: 8px 2px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.recentrow:last-child {
+  border-bottom: none;
+}
+
+.recentrow:hover {
+  color: #f4f4f6;
+}
+
+.col.side .tile.amber {
+  flex: 1;
 }
 
 .tile.amber {
@@ -176,18 +222,35 @@ h1 {
 .label.amber,
 .tile.amber .label {
   color: #c9a36a;
+  margin-bottom: 0;
+}
+
+.probelist {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  margin: 10px 0;
+}
+
+.proberow {
+  font-size: 0.88rem;
+  color: #f0d5a8;
+  line-height: 1.5;
+  padding: 9px 0;
+  border-top: 1px solid #3a3325;
+}
+
+.proberow:first-child {
+  border-top: none;
+  padding-top: 0;
 }
 
 .amberbody {
-  font-size: 0.85rem;
+  font-size: 0.95rem;
   color: #f0d5a8;
-  line-height: 1.5;
-  margin: 4px 0 8px;
-  min-height: 3.8em;
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  line-height: 1.55;
+  margin: 10px 0;
+  flex: 1;
 }
 
 .tile.green {
@@ -199,10 +262,10 @@ h1 {
 }
 
 .greenbody {
-  font-size: 0.85rem;
+  font-size: 0.88rem;
   color: #b9e6cc;
-  line-height: 1.5;
-  margin: 4px 0 8px;
+  line-height: 1.55;
+  margin-top: 4px;
 }
 
 .tile.purple {
@@ -213,36 +276,54 @@ h1 {
   color: #b9a8ff;
 }
 
+.tile.slim {
+  flex: 0 0 auto;
+}
+
+.streakrow {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.streaknum {
+  font-size: 1.6rem;
+  font-weight: 600;
+  color: #f1edff;
+}
+
 .xpbar {
-  height: 5px;
+  display: block;
+  height: 6px;
   background: #2a2144;
   border-radius: 3px;
-  margin-top: 10px;
   overflow: hidden;
 }
 
+.xpbar span,
 .xpbar div {
-  height: 5px;
+  display: block;
+  height: 6px;
   background: #8a7bff;
   border-radius: 3px;
 }
 
 .tile.bar {
-  grid-column: span 3;
   background: #16181e;
-  display: flex;
+  flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
+  padding: 13px 18px;
 }
 
 .chip {
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   color: #8a8a96;
   background: none;
   border: 1px solid #23252b;
   border-radius: 999px;
-  padding: 5px 11px;
+  padding: 6px 13px;
   cursor: pointer;
 }
 
@@ -257,11 +338,11 @@ h1 {
 }
 
 .mini {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   border: 2px solid transparent;
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -275,8 +356,8 @@ select {
   border: 1px solid #23252b;
   border-radius: 8px;
   color: #c9c9d1;
-  padding: 0.4rem 0.5rem;
-  font-size: 0.72rem;
+  padding: 0.45rem 0.55rem;
+  font-size: 0.78rem;
 }
 
 .clickable {
@@ -284,29 +365,28 @@ select {
 }
 
 .quip {
-  margin-top: 0.9rem;
   font-size: 0.8rem;
   color: #b9a8ff;
   text-align: center;
 }
 
 .err {
-  margin-top: 0.9rem;
   font-size: 0.8rem;
   color: #f09595;
   text-align: center;
 }
 
 .authwrap {
+  min-height: 100vh;
   display: flex;
+  align-items: center;
   justify-content: center;
-  margin-top: 12vh;
 }
 
 .authcard {
-  max-width: 380px;
+  max-width: 400px;
   width: 100%;
-  padding: 1.6rem;
+  padding: 1.8rem;
 }
 
 .authtoggle {
@@ -361,7 +441,10 @@ select {
 }
 
 .callwrap {
-  margin-top: 6vh;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .callbody {
@@ -374,25 +457,25 @@ select {
 }
 
 .bigavatar {
-  width: 96px;
-  height: 96px;
+  width: 116px;
+  height: 116px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 2.2rem;
+  font-size: 2.6rem;
   font-weight: 600;
   margin-top: 0.8rem;
 }
 
 .callname {
-  font-size: 1.4rem;
+  font-size: 1.5rem;
   font-weight: 600;
 }
 
 .callhint {
-  font-size: 0.8rem;
-  max-width: 320px;
+  font-size: 0.82rem;
+  max-width: 340px;
 }
 
 .callcontrols {
@@ -407,7 +490,7 @@ select {
   border: 1px solid #33363e;
   background: #1b1b22;
   color: #c9c9d1;
-  padding: 0.7rem 1.4rem;
+  padding: 0.7rem 1.5rem;
   font-size: 0.85rem;
   cursor: pointer;
 }
@@ -419,29 +502,79 @@ select {
 }
 
 .reportwrap {
-  max-width: 620px;
+  max-width: 920px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
-.comps {
+.debrief {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin: 1rem 0 0;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 22px;
+  margin: 0.8rem 0;
 }
 
-.comp {
-  background: #101014;
-  border-radius: 10px;
-  padding: 0.7rem 0.9rem;
+.dleft .comprows {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.comprow {
   display: flex;
   justify-content: space-between;
+  font-size: 0.88rem;
+  color: #c9c9d1;
   text-transform: capitalize;
-  font-size: 0.85rem;
+  border-bottom: 1px solid #23252b;
+  padding-bottom: 8px;
+}
+
+.comprow:last-child {
+  border-bottom: none;
+}
+
+.dright {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dcard {
+  background: #101014;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.dcard p {
+  font-size: 0.9rem;
+  color: #c9c9d1;
+  line-height: 1.6;
+  margin-top: 4px;
+}
+
+.dcard.amber {
+  background: #2a2118;
+}
+
+.dcard.amber ul {
+  margin: 0.3rem 0 0 1.1rem;
+  color: #f0d5a8;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.dcard.green {
+  background: #16211b;
+}
+
+.dcard.green p {
+  color: #b9e6cc;
 }
 
 .reportwrap ul {
-  margin: 0.3rem 0 0.4rem 1.2rem;
-  color: #c9c9d1;
   line-height: 1.6;
-  font-size: 0.9rem;
 }
