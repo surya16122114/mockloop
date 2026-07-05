@@ -14,6 +14,22 @@ RAPID_FIRE_MODEL = os.getenv("RAPID_FIRE_MODEL", "claude-haiku-4-5")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY", "")
 CARTESIA_API_KEY = os.getenv("CARTESIA_API_KEY", "")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+
+# Per-component provider resolution: the premium stack (Claude + Deepgram +
+# Cartesia) is used when its key is present; anything missing falls back to
+# OpenAI so a single OPENAI_API_KEY runs the whole loop.
+LLM_PROVIDER = "anthropic" if ANTHROPIC_API_KEY else "openai"
+STT_PROVIDER = "deepgram" if DEEPGRAM_API_KEY else "openai"
+TTS_PROVIDER = "cartesia" if CARTESIA_API_KEY else "openai"
+
+# OpenAI fallback models. Interviewer choice is TTFT-benchmarked: the
+# gpt-5.x reasoning minis pay ~1.8s to first token, chat-latest ~0.8s.
+OPENAI_INTERVIEWER_MODEL = os.getenv("OPENAI_INTERVIEWER_MODEL", "gpt-5.3-chat-latest")
+OPENAI_EVALUATOR_MODEL = os.getenv("OPENAI_EVALUATOR_MODEL", "gpt-5.5")
+OPENAI_STT_MODEL = os.getenv("OPENAI_STT_MODEL", "gpt-4o-mini-transcribe")
+OPENAI_TTS_MODEL = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
+OPENAI_TTS_VOICE = os.getenv("OPENAI_TTS_VOICE", "alloy")
 
 LIVEKIT_URL = os.getenv("LIVEKIT_URL", "ws://localhost:7880")
 LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY", "devkey")

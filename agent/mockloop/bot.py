@@ -73,6 +73,52 @@ the final stage ends the interview.
 {stages.stage_instruction()}"""
 
 
+def _make_stt():
+    if config.STT_PROVIDER == "deepgram":
+        return DeepgramSTTService(api_key=config.DEEPGRAM_API_KEY)
+    from pipecat.services.openai.stt import OpenAISTTService
+
+    return OpenAISTTService(
+        api_key=config.OPENAI_API_KEY,
+        settings=OpenAISTTService.Settings(model=config.OPENAI_STT_MODEL),
+    )
+
+
+def _make_tts():
+    if config.TTS_PROVIDER == "cartesia":
+        return CartesiaTTSService(
+            api_key=config.CARTESIA_API_KEY, voice_id=config.CARTESIA_VOICE_ID
+        )
+    from pipecat.services.openai.tts import OpenAITTSService
+
+    return OpenAITTSService(
+        api_key=config.OPENAI_API_KEY,
+        settings=OpenAITTSService.Settings(
+            model=config.OPENAI_TTS_MODEL, voice=config.OPENAI_TTS_VOICE
+        ),
+    )
+
+
+def _make_llm():
+    if config.LLM_PROVIDER == "anthropic":
+        return AnthropicLLMService(
+            api_key=config.ANTHROPIC_API_KEY,
+            model=config.INTERVIEWER_MODEL,
+            params=AnthropicLLMService.InputParams(
+                # Latency path: no thinking, transcript prefix served from cache.
+                thinking={"type": "disabled"},
+                enable_prompt_caching=True,
+                max_tokens=1024,
+            ),
+        )
+    from pipecat.services.openai.llm import OpenAILLMService
+
+    return OpenAILLMService(
+        api_key=config.OPENAI_API_KEY,
+        settings=OpenAILLMService.Settings(model=config.OPENAI_INTERVIEWER_MODEL),
+    )
+
+
 async def run_interview(room_name: str, bot_token: str, session_id: str) -> None:
     question = pick_question()
     stages = StageManager()
@@ -87,20 +133,9 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
         params=LiveKitParams(audio_in_enabled=True, audio_out_enabled=True),
     )
 
-    stt = DeepgramSTTService(api_key=config.DEEPGRAM_API_KEY)
-    tts = CartesiaTTSService(
-        api_key=config.CARTESIA_API_KEY, voice_id=config.CARTESIA_VOICE_ID
-    )
-    llm = AnthropicLLMService(
-        api_key=config.ANTHROPIC_API_KEY,
-        model=config.INTERVIEWER_MODEL,
-        params=AnthropicLLMService.InputParams(
-            # Latency path: no thinking, transcript prefix served from cache.
-            thinking={"type": "disabled"},
-            enable_prompt_caching=True,
-            max_tokens=1024,
-        ),
-    )
+    stt = _make_stt()
+    tts = _make_tts()
+    llm = _make_llm()
 
     advance_schema = FunctionSchema(
         name="advance_stage",

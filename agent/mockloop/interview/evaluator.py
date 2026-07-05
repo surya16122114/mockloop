@@ -9,10 +9,9 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from anthropic import AsyncAnthropic
 from pydantic import BaseModel, Field
 
-from mockloop.config import EVALUATOR_MODEL, REPORTS_DIR
+from mockloop import config
 from mockloop.interview.questions import Question
 
 Competency = Literal[
@@ -75,39 +74,62 @@ Rules:
 """
 
 
+def _case_text(transcript: list[dict], question: Question) -> str:
+    transcript_text = "\n".join(
+        f"{m['role'].upper()}: {m['content']}" for m in transcript
+    )
+    return (
+        f"Problem asked: {question.title} ({question.topic}, "
+        f"{question.difficulty}).\n"
+        f"Canonical approaches: {'; '.join(question.canonical_approaches)}\n\n"
+        f"Transcript:\n{transcript_text}"
+    )
+
+
 class Evaluator:
-    def __init__(self, client: AsyncAnthropic | None = None):
-        self.client = client or AsyncAnthropic()
+    def __init__(self):
+        self.provider = "anthropic" if config.ANTHROPIC_API_KEY else "openai"
 
     async def score_interview(
         self, transcript: list[dict], question: Question
     ) -> InterviewReport:
-        transcript_text = "\n".join(
-            f"{m['role'].upper()}: {m['content']}" for m in transcript
-        )
-        response = await self.client.messages.parse(
-            model=EVALUATOR_MODEL,
+        case = _case_text(transcript, question)
+        if self.provider == "anthropic":
+            return await self._score_anthropic(case)
+        return await self._score_openai(case)
+
+    async def _score_anthropic(self, case: str) -> InterviewReport:
+        from anthropic import AsyncAnthropic
+
+        response = await AsyncAnthropic().messages.parse(
+            model=config.EVALUATOR_MODEL,
             max_tokens=16000,
             thinking={"type": "adaptive"},
             system=RUBRIC,
-            messages=[
-                {
-                    "role": "user",
-                    "content": (
-                        f"Problem asked: {question.title} ({question.topic}, "
-                        f"{question.difficulty}).\n"
-                        f"Canonical approaches: {'; '.join(question.canonical_approaches)}\n\n"
-                        f"Transcript:\n{transcript_text}"
-                    ),
-                }
-            ],
+            messages=[{"role": "user", "content": case}],
             output_format=InterviewReport,
         )
         return response.parsed_output
 
+    async def _score_openai(self, case: str) -> InterviewReport:
+        from openai import AsyncOpenAI
+
+        response = await AsyncOpenAI().chat.completions.parse(
+            model=config.OPENAI_EVALUATOR_MODEL,
+            messages=[
+                {"role": "system", "content": RUBRIC},
+                {"role": "user", "content": case},
+            ],
+            response_format=InterviewReport,
+        )
+        report = response.choices[0].message.parsed
+        if report is None:
+            raise RuntimeError("evaluator returned no parsed report (refusal?)")
+        return report
+
 
 def save_report(session_id: str, report: InterviewReport, question: Question) -> Path:
-    reports_dir = Path(REPORTS_DIR)
+    reports_dir = Path(config.REPORTS_DIR)
     reports_dir.mkdir(parents=True, exist_ok=True)
     path = reports_dir / f"{session_id}.json"
     payload = {"question": question.id, "report": report.model_dump()}

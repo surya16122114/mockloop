@@ -20,11 +20,20 @@ composed realtime pipeline, not an API wrapper.
 
 ## Model routing
 
-| Job | Model | Why |
+Providers resolve per component: the premium stack is used when its key is
+present, and anything missing falls back to OpenAI — so a single
+`OPENAI_API_KEY` runs the whole loop.
+
+| Job | Premium (per-component keys) | OpenAI fallback (one key) |
 |---|---|---|
-| Interviewer (voice loop) | `claude-sonnet-5` | fast time-to-first-token; thinking off; streamed into TTS |
-| Evaluator (async report) | `claude-opus-4-8` | judgment quality; adaptive thinking; structured outputs |
-| Rapid-fire drills (planned) | `claude-haiku-4-5` | cheap 5-minute concept checks |
+| Interviewer (voice loop) | `claude-sonnet-5`, thinking off | `gpt-5.3-chat-latest` (TTFT-benchmarked ~0.8 s; the gpt-5.x reasoning minis pay ~1.8 s) |
+| Evaluator (async report) | `claude-opus-4-8`, adaptive thinking | `gpt-5.5` structured outputs |
+| STT | Deepgram streaming | `gpt-4o-mini-transcribe` |
+| TTS | Cartesia streaming | `gpt-4o-mini-tts` |
+| Rapid-fire drills (planned) | `claude-haiku-4-5` | `gpt-5.4-nano` |
+
+Expect noticeably snappier turn-taking on the premium path — segmented OpenAI
+STT adds latency versus Deepgram's word-level streaming.
 
 ## Architecture
 
@@ -46,11 +55,11 @@ each transition retunes VAD patience and injects the next stage's goal.
 
 ## Run it
 
-Prereqs: docker, Python 3.11+, Node 18+, and API keys for Anthropic, Deepgram,
-and Cartesia (all three have free tiers).
+Prereqs: docker, Python 3.11+, Node 18+, and at minimum an OpenAI API key
+(or Anthropic + Deepgram + Cartesia keys for the lower-latency stack).
 
 ```bash
-cp .env.example .env          # fill in the three API keys
+cp .env.example .env          # fill in your key(s)
 docker compose up -d          # LiveKit dev server (+ redis for later)
 
 cd agent
