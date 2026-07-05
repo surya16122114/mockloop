@@ -22,7 +22,6 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
 )
-from pipecat.processors.audio.vad_processor import VADProcessor
 from pipecat.services.anthropic.llm import AnthropicLLMService
 from pipecat.services.cartesia.tts import CartesiaTTSService
 from pipecat.services.deepgram.stt import DeepgramSTTService
@@ -124,7 +123,14 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
     stages = StageManager()
     logger.info(f"[{session_id}] starting interview, question={question.id}")
 
-    vad = SileroVADAnalyzer(params=VADParams(stop_secs=stages.current.stop_secs))
+    # With smart-turn, the semantic model owns end-of-turn and VAD must stay
+    # at its recommended 0.2s; stage-aware VAD patience only applies in the
+    # plain-VAD fallback mode.
+    vad = SileroVADAnalyzer(
+        params=VADParams(
+            stop_secs=0.2 if config.SMART_TURN else stages.current.stop_secs
+        )
+    )
 
     transport = LiveKitTransport(
         url=config.LIVEKIT_URL,
@@ -151,7 +157,6 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
         tools=ToolsSchema(standard_tools=[advance_schema]),
     )
 
-    user_params = None
     if config.SMART_TURN:
         # Semantic end-of-turn: "so I could use a heap..." is a thinking
         # pause, not a finished turn, even after stop_secs of silence.
@@ -164,26 +169,37 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
         )
 
         user_params = LLMUserAggregatorParams(
+            vad_analyzer=vad,
             user_turn_strategies=UserTurnStrategies(
                 stop=[
                     TurnAnalyzerUserTurnStopStrategy(
                         turn_analyzer=LocalSmartTurnAnalyzerV3()
                     )
                 ]
-            )
+            ),
         )
-    aggregators = LLMContextAggregatorPair(context, user_params=user_params)
+    else:
+        user_params = LLMUserAggregatorParams(vad_analyzer=vad)
+    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
+        context, user_params=user_params
+    )
+
+    @assistant_aggregator.event_handler("on_assistant_turn_stopped")
+    async def _on_assistant_turn(aggregator, message):
+        logger.info(
+            f"[{session_id}] assistant turn committed "
+            f"({len(message.content or '')} chars, interrupted={message.interrupted})"
+        )
 
     pipeline = Pipeline(
         [
             transport.input(),
-            VADProcessor(vad_analyzer=vad),
             stt,
-            aggregators.user(),
+            user_aggregator,
             llm,
             tts,
             transport.output(),
-            aggregators.assistant(),
+            assistant_aggregator,
         ]
     )
     task = PipelineTask(
@@ -198,6 +214,9 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
             return
         finished.set()
         transcript = _extract_transcript(context)
+        logger.info(
+            f"[{session_id}] transcript roles: {[m['role'] for m in transcript]}"
+        )
         if len(transcript) < 4:
             logger.info(f"[{session_id}] transcript too short, skipping report")
             return
@@ -216,9 +235,10 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
             await task.queue_frame(EndFrame())
             return
         stage = stages.advance()
-        # Stage-aware turn taking: problem-solving stages get more silence
-        # before the interviewer may take the turn.
-        vad.set_params(VADParams(stop_secs=stage.stop_secs))
+        if not config.SMART_TURN:
+            # Stage-aware turn taking: problem-solving stages get more
+            # silence before the interviewer may take the turn.
+            vad.set_params(VADParams(stop_secs=stage.stop_secs))
         logger.info(f"[{session_id}] stage -> {stage.name} (stop_secs={stage.stop_secs})")
         await params.result_callback(
             {"status": "advanced", "instruction": stages.stage_instruction()}
