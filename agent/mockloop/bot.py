@@ -54,28 +54,42 @@ from mockloop.resume import claims_briefing, load_claims
 _LIVE_TASKS: dict[str, "PipelineTask"] = {}
 
 
-async def push_whiteboard(session_id: str, summary: str) -> bool:
+async def _push_note(session_id: str, note: str, kind: str) -> bool:
     task = _LIVE_TASKS.get(session_id)
     if task is None:
         return False
     await task.queue_frames(
-        [
-            LLMMessagesAppendFrame(
-                messages=[
-                    {
-                        "role": "user",
-                        "content": (
-                            f"[whiteboard] The candidate's whiteboard now "
-                            f"shows: {summary}. This is context, not speech — "
-                            "react to it naturally when you next talk."
-                        ),
-                    }
-                ]
-            )
-        ]
+        [LLMMessagesAppendFrame(messages=[{"role": "user", "content": note}])]
     )
-    logger.info(f"[{session_id}] whiteboard update injected ({len(summary)} chars)")
+    logger.info(f"[{session_id}] {kind} update injected ({len(note)} chars)")
     return True
+
+
+async def push_whiteboard(session_id: str, summary: str) -> bool:
+    return await _push_note(
+        session_id,
+        (
+            f"[whiteboard] The candidate's whiteboard now shows: {summary}. "
+            "This is context, not speech — react to it naturally when you "
+            "next talk."
+        ),
+        "whiteboard",
+    )
+
+
+async def push_code(session_id: str, language: str, code: str) -> bool:
+    return await _push_note(
+        session_id,
+        (
+            f"[code editor] The candidate's {language} editor now contains:\n"
+            f"```{language}\n{code}\n```\n"
+            "This is context, not speech. When you next talk, react like an "
+            "interviewer watching their screen: reference their identifiers "
+            "and specific lines, probe bugs or gaps with questions, and never "
+            "write or dictate code for them."
+        ),
+        "code",
+    )
 
 
 VOICE_STYLE = """You are speaking out loud over a voice call. Style rules:
@@ -86,6 +100,15 @@ VOICE_STYLE = """You are speaking out loud over a voice call. Style rules:
   every pause; when you do check in, keep it to one short sentence like
   "talk me through what you're weighing".
 - Acknowledge interruptions gracefully and yield the floor."""
+
+
+TOOLS_NOTE = """
+CANDIDATE TOOLS: they have a whiteboard and a live code editor. Updates
+arrive as [whiteboard] or [code editor] notes in the conversation — treat
+them as part of the candidate's answer. Reference their shapes and
+identifiers by name. Never draw or write code for them; probe with
+questions instead.
+"""
 
 
 def _coding_block(question: Question) -> str:
@@ -176,7 +199,8 @@ Follow-up variations if time allows:
 {followups}
 """
 
-    return f"""{header}{body}
+    tools_note = TOOLS_NOTE if cfg.mode in ("dsa", "full") else ""
+    return f"""{header}{body}{tools_note}
 THE INTERVIEW RUNS IN STAGES. You control progression by calling the
 advance_stage tool when the current stage's goal is met. Calling it after
 the final stage ends the interview.

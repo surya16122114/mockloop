@@ -15,7 +15,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from mockloop import auth, billing, config
-from mockloop.bot import push_whiteboard, run_interview
+from mockloop.bot import push_code, push_whiteboard, run_interview
 from mockloop.interview.companies import LEVELS, MODES, ROLES, SessionConfig
 from mockloop.ops import ledger
 from mockloop.resume import (
@@ -205,6 +205,25 @@ async def whiteboard_update(
     session_id: str, req: WhiteboardUpdate, user: dict = Depends(require_user)
 ):
     ok = await push_whiteboard(session_id, req.summary.strip()[:2000])
+    if not ok:
+        raise HTTPException(status_code=404, detail="no live session with that id")
+    return {"ok": True}
+
+
+CODE_LANGUAGES = {"python", "java", "cpp", "javascript", "go"}
+
+
+class CodeUpdate(BaseModel):
+    language: str
+    code: str
+
+
+@app.post("/code/{session_id}")
+async def code_update(
+    session_id: str, req: CodeUpdate, user: dict = Depends(require_user)
+):
+    lang = req.language if req.language in CODE_LANGUAGES else "plaintext"
+    ok = await push_code(session_id, lang, req.code.rstrip()[:6000])
     if not ok:
         raise HTTPException(status_code=404, detail="no live session with that id")
     return {"ok": True}

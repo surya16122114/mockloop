@@ -466,6 +466,24 @@ select {
   border: 1px solid #23252b;
 }
 
+.codepanel {
+  display: flex;
+  flex-direction: column;
+}
+
+.codebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #23252b;
+  background: #16181e;
+}
+
+.codebar select {
+  padding: 0.3rem 0.5rem;
+}
+
 .callbody {
   display: flex;
   flex-direction: column;

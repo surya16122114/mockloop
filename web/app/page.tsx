@@ -17,6 +17,19 @@ const Excalidraw = dynamic(
   async () => (await import("@excalidraw/excalidraw")).Excalidraw,
   { ssr: false }
 );
+const MonacoEditor = dynamic(
+  async () => (await import("@monaco-editor/react")).Editor,
+  { ssr: false }
+);
+
+const CODE_LANGS = ["python", "java", "cpp", "javascript", "go"];
+const CODE_STARTERS: Record<string, string> = {
+  python: "# talk while you type — the interviewer is watching\n\n",
+  java: "// talk while you type — the interviewer is watching\n\n",
+  cpp: "// talk while you type — the interviewer is watching\n\n",
+  javascript: "// talk while you type — the interviewer is watching\n\n",
+  go: "// talk while you type — the interviewer is watching\n\n",
+};
 
 const AGENT_SERVER =
   process.env.NEXT_PUBLIC_AGENT_SERVER ?? "http://localhost:8000";
@@ -245,6 +258,66 @@ function Whiteboard({ auth, sessionId }: { auth: Auth; sessionId: string }) {
   );
 }
 
+function CodePanel({ auth, sessionId }: { auth: Auth; sessionId: string }) {
+  const [lang, setLang] = useState("python");
+  const [code, setCode] = useState(CODE_STARTERS.python);
+  const last = useRef("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const send = useCallback(
+    (language: string, value: string) => {
+      const trimmed = value.trim();
+      if (!trimmed || trimmed === last.current) return;
+      last.current = trimmed;
+      fetch(`${AGENT_SERVER}/code/${sessionId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders(auth) },
+        body: JSON.stringify({ language, code: value }),
+      }).catch(() => {});
+    },
+    [auth, sessionId]
+  );
+
+  return (
+    <div className="wbpanel codepanel">
+      <div className="codebar">
+        <select
+          value={lang}
+          onChange={(e) => {
+            setLang(e.target.value);
+            setCode(CODE_STARTERS[e.target.value] ?? "");
+            last.current = "";
+          }}
+        >
+          {CODE_LANGS.map((l) => (
+            <option key={l}>{l}</option>
+          ))}
+        </select>
+        <span className="dim tiny">the interviewer sees your code live</span>
+      </div>
+      <MonacoEditor
+        height="calc(100% - 42px)"
+        language={lang}
+        theme="vs-dark"
+        value={code}
+        onChange={(value: string | undefined) => {
+          setCode(value ?? "");
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => send(lang, value ?? ""), 3000);
+        }}
+        options={{
+          minimap: { enabled: false },
+          fontSize: 14,
+          scrollBeyondLastLine: false,
+          wordWrap: "on",
+        }}
+      />
+    </div>
+  );
+}
+
+type PanelKind = "none" | "wb" | "code";
+
 function CallScreen({
   auth,
   session,
@@ -254,10 +327,10 @@ function CallScreen({
   session: Session;
   onEnd: () => void;
 }) {
-  const [wb, setWb] = useState(false);
+  const [panel, setPanel] = useState<PanelKind>("none");
   const persona = COMPANIES.find((c) => c.label === session.company);
   return (
-    <main className={wb ? "callwrap wide" : "callwrap"}>
+    <main className={panel !== "none" ? "callwrap wide" : "callwrap"}>
       <LiveKitRoom
         serverUrl={session.url}
         token={session.token}
@@ -266,17 +339,22 @@ function CallScreen({
         video={false}
         onDisconnected={onEnd}
       >
-        <div className={wb ? "callgrid" : ""}>
+        <div className={panel !== "none" ? "callgrid" : ""}>
           <CallBody
             name={session.interviewer}
             company={session.company}
             bg={persona?.bg ?? "#243447"}
             fg={persona?.fg ?? "#9fc3e8"}
             onEnd={onEnd}
-            wb={wb}
-            onToggleWb={() => setWb((v) => !v)}
+            panel={panel}
+            onPanel={setPanel}
           />
-          {wb && <Whiteboard auth={auth} sessionId={session.session_id} />}
+          {panel === "wb" && (
+            <Whiteboard auth={auth} sessionId={session.session_id} />
+          )}
+          {panel === "code" && (
+            <CodePanel auth={auth} sessionId={session.session_id} />
+          )}
         </div>
         <RoomAudioRenderer />
       </LiveKitRoom>
@@ -290,16 +368,16 @@ function CallBody({
   bg,
   fg,
   onEnd,
-  wb,
-  onToggleWb,
+  panel,
+  onPanel,
 }: {
   name: string;
   company: string;
   bg: string;
   fg: string;
   onEnd: () => void;
-  wb: boolean;
-  onToggleWb: () => void;
+  panel: PanelKind;
+  onPanel: (p: PanelKind) => void;
 }) {
   const remotes = useRemoteParticipants();
   const speakers = useSpeakingParticipants();
@@ -324,16 +402,21 @@ function CallBody({
       <div className="callname">{name}</div>
       <div className="dim">{company}</div>
       <p className="dim callhint">
-        {wb
+        {panel === "wb"
           ? "Sketch it — the interviewer can see your board."
-          : "Think out loud. Silence reads as thinking — cutting in is allowed."}
+          : panel === "code"
+            ? "Type away — snapshots reach the interviewer as you pause."
+            : "Think out loud. Silence reads as thinking — cutting in is allowed."}
       </p>
       <div className="callcontrols">
         <TrackToggle source={Track.Source.Microphone} showIcon={false}>
           mic
         </TrackToggle>
-        <button onClick={onToggleWb}>
-          {wb ? "hide board" : "whiteboard"}
+        <button onClick={() => onPanel(panel === "wb" ? "none" : "wb")}>
+          {panel === "wb" ? "hide board" : "whiteboard"}
+        </button>
+        <button onClick={() => onPanel(panel === "code" ? "none" : "code")}>
+          {panel === "code" ? "hide code" : "code"}
         </button>
         <button className="hangup" onClick={onEnd} aria-label="End interview">
           end
