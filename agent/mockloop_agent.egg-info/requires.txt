@@ -1,0 +1,7 @@
+pipecat-ai[anthropic,cartesia,deepgram,livekit,silero]
+anthropic
+fastapi
+uvicorn
+livekit-api
+python-dotenv
+loguru

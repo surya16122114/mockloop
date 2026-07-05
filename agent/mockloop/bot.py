@@ -1,0 +1,226 @@
+"""One interview session = one voice pipeline.
+
+Realtime loop: LiveKit audio in -> Silero VAD (stage-aware patience) ->
+Deepgram streaming STT -> interviewer LLM (fast model, thinking off) ->
+Cartesia streaming TTS -> LiveKit audio out. The silent evaluator runs
+after the interview, outside this loop.
+"""
+
+import asyncio
+
+from loguru import logger
+from pipecat.adapters.schemas.function_schema import FunctionSchema
+from pipecat.adapters.schemas.tools_schema import ToolsSchema
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.frames.frames import EndFrame, LLMRunFrame
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.runner import PipelineRunner
+from pipecat.pipeline.task import PipelineParams, PipelineTask
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import (
+    LLMContextAggregatorPair,
+    LLMUserAggregatorParams,
+)
+from pipecat.processors.audio.vad_processor import VADProcessor
+from pipecat.services.anthropic.llm import AnthropicLLMService
+from pipecat.services.cartesia.tts import CartesiaTTSService
+from pipecat.services.deepgram.stt import DeepgramSTTService
+from pipecat.services.llm_service import FunctionCallParams
+from pipecat.transports.livekit.transport import LiveKitParams, LiveKitTransport
+
+from mockloop import config
+from mockloop.interview.evaluator import Evaluator, save_report
+from mockloop.interview.questions import Question, pick_question
+from mockloop.interview.stages import StageManager
+
+VOICE_STYLE = """You are speaking out loud over a voice call. Style rules:
+- Short conversational turns; one thought at a time. No lists, no markdown,
+  no headings — your words are synthesized to speech verbatim.
+- Never dump the whole problem statement or all constraints at once.
+- Silence from the candidate usually means they are thinking. Do not fill
+  every pause; when you do check in, keep it to one short sentence like
+  "talk me through what you're weighing".
+- Acknowledge interruptions gracefully and yield the floor."""
+
+
+def _system_prompt(question: Question, stages: StageManager) -> str:
+    hints = "\n".join(
+        f"  level {i + 1}: {h}" for i, h in enumerate(question.hint_ladder)
+    )
+    followups = "\n".join(f"  - {f}" for f in question.follow_ups)
+    return f"""You are a senior software engineer conducting a real technical
+phone screen for a top-tier tech company. You are warm but hold a high bar.
+You never reveal that you are an AI, never reveal the rubric, and never
+solve the problem for the candidate.
+
+{VOICE_STYLE}
+
+THE PROBLEM YOU WILL ASK (do not reveal ahead of the problem stage):
+Title: {question.title}
+Statement to convey conversationally: {question.spoken_prompt}
+Acceptable approaches: {"; ".join(question.canonical_approaches)}
+Hint ladder — use in order, only when the candidate is genuinely stuck,
+and count every hint you give:
+{hints}
+Follow-up variations if time allows:
+{followups}
+
+THE INTERVIEW RUNS IN STAGES. You control progression by calling the
+advance_stage tool when the current stage's goal is met. Calling it after
+the final stage ends the interview.
+
+{stages.stage_instruction()}"""
+
+
+async def run_interview(room_name: str, bot_token: str, session_id: str) -> None:
+    question = pick_question()
+    stages = StageManager()
+    logger.info(f"[{session_id}] starting interview, question={question.id}")
+
+    vad = SileroVADAnalyzer(params=VADParams(stop_secs=stages.current.stop_secs))
+
+    transport = LiveKitTransport(
+        url=config.LIVEKIT_URL,
+        token=bot_token,
+        room_name=room_name,
+        params=LiveKitParams(audio_in_enabled=True, audio_out_enabled=True),
+    )
+
+    stt = DeepgramSTTService(api_key=config.DEEPGRAM_API_KEY)
+    tts = CartesiaTTSService(
+        api_key=config.CARTESIA_API_KEY, voice_id=config.CARTESIA_VOICE_ID
+    )
+    llm = AnthropicLLMService(
+        api_key=config.ANTHROPIC_API_KEY,
+        model=config.INTERVIEWER_MODEL,
+        params=AnthropicLLMService.InputParams(
+            # Latency path: no thinking, transcript prefix served from cache.
+            thinking={"type": "disabled"},
+            enable_prompt_caching=True,
+            max_tokens=1024,
+        ),
+    )
+
+    advance_schema = FunctionSchema(
+        name="advance_stage",
+        description=(
+            "Move the interview to its next stage once the current stage's "
+            "goal is met. Called after the final stage, it ends the interview."
+        ),
+        properties={},
+        required=[],
+    )
+    context = LLMContext(
+        messages=[{"role": "system", "content": _system_prompt(question, stages)}],
+        tools=ToolsSchema(standard_tools=[advance_schema]),
+    )
+
+    user_params = None
+    if config.SMART_TURN:
+        # Semantic end-of-turn: "so I could use a heap..." is a thinking
+        # pause, not a finished turn, even after stop_secs of silence.
+        from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import (
+            LocalSmartTurnAnalyzerV3,
+        )
+        from pipecat.turns.user_turn_strategies import (
+            TurnAnalyzerUserTurnStopStrategy,
+            UserTurnStrategies,
+        )
+
+        user_params = LLMUserAggregatorParams(
+            user_turn_strategies=UserTurnStrategies(
+                stop=[
+                    TurnAnalyzerUserTurnStopStrategy(
+                        turn_analyzer=LocalSmartTurnAnalyzerV3()
+                    )
+                ]
+            )
+        )
+    aggregators = LLMContextAggregatorPair(context, user_params=user_params)
+
+    pipeline = Pipeline(
+        [
+            transport.input(),
+            VADProcessor(vad_analyzer=vad),
+            stt,
+            aggregators.user(),
+            llm,
+            tts,
+            transport.output(),
+            aggregators.assistant(),
+        ]
+    )
+    task = PipelineTask(
+        pipeline,
+        params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
+    )
+
+    finished = asyncio.Event()
+
+    async def _finish_and_report() -> None:
+        if finished.is_set():
+            return
+        finished.set()
+        transcript = _extract_transcript(context)
+        if len(transcript) < 4:
+            logger.info(f"[{session_id}] transcript too short, skipping report")
+            return
+        try:
+            report = await Evaluator().score_interview(transcript, question)
+            path = save_report(session_id, report, question)
+            logger.info(f"[{session_id}] report written to {path}")
+        except Exception:
+            logger.exception(f"[{session_id}] evaluator failed")
+
+    async def _advance_stage(params: FunctionCallParams) -> None:
+        if stages.is_last:
+            await params.result_callback(
+                {"status": "interview_over", "instruction": "Say goodbye now."}
+            )
+            await task.queue_frame(EndFrame())
+            return
+        stage = stages.advance()
+        # Stage-aware turn taking: problem-solving stages get more silence
+        # before the interviewer may take the turn.
+        vad.set_params(VADParams(stop_secs=stage.stop_secs))
+        logger.info(f"[{session_id}] stage -> {stage.name} (stop_secs={stage.stop_secs})")
+        await params.result_callback(
+            {"status": "advanced", "instruction": stages.stage_instruction()}
+        )
+
+    llm.register_function("advance_stage", _advance_stage)
+
+    @transport.event_handler("on_first_participant_joined")
+    async def _on_joined(transport, participant):
+        logger.info(f"[{session_id}] candidate joined")
+        await task.queue_frame(LLMRunFrame())
+
+    @transport.event_handler("on_participant_left")
+    async def _on_left(transport, participant, reason):
+        logger.info(f"[{session_id}] candidate left ({reason})")
+        await task.queue_frame(EndFrame())
+
+    runner = PipelineRunner(handle_sigint=False)
+    try:
+        await runner.run(task)
+    finally:
+        await _finish_and_report()
+
+
+def _extract_transcript(context: LLMContext) -> list[dict]:
+    transcript: list[dict] = []
+    for message in context.get_messages():
+        role = message.get("role") if isinstance(message, dict) else None
+        if role not in ("user", "assistant"):
+            continue
+        content = message.get("content", "")
+        if isinstance(content, list):
+            content = " ".join(
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        if isinstance(content, str) and content.strip():
+            transcript.append({"role": role, "content": content.strip()})
+    return transcript

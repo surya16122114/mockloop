@@ -1,0 +1,61 @@
+[
+  {
+    "id": "meeting-rooms-ii",
+    "title": "Minimum meeting rooms",
+    "topic": "heaps-intervals",
+    "difficulty": "medium",
+    "spoken_prompt": "You're given a list of meeting time intervals, each with a start and end time. I'd like you to figure out the minimum number of conference rooms the company needs so that no two overlapping meetings share a room. For example, meetings from 0 to 30, 5 to 10, and 15 to 20 need two rooms.",
+    "canonical_approaches": [
+      "min-heap of end times after sorting by start: O(n log n)",
+      "two sorted arrays of starts and ends with two pointers: O(n log n)"
+    ],
+    "hint_ladder": [
+      "What determines whether an incoming meeting can reuse an existing room?",
+      "Think about tracking, at any moment, when each occupied room frees up. Is there a structure that gives you the earliest of those efficiently?",
+      "Sort meetings by start time and keep a min-heap of end times: pop when the earliest end is before the next start, always push the new end; the heap's max size is the answer."
+    ],
+    "follow_ups": [
+      "What if you also had to return which room each meeting is assigned to?",
+      "What changes if meetings can be cancelled while the schedule is live?"
+    ]
+  },
+  {
+    "id": "course-schedule",
+    "title": "Course schedule (cycle detection)",
+    "topic": "graphs-toposort",
+    "difficulty": "medium",
+    "spoken_prompt": "There are n courses, and some courses have prerequisites — pairs like 'to take course A you must first finish course B'. Given the list of prerequisite pairs, determine whether it's possible to finish all courses.",
+    "canonical_approaches": [
+      "Kahn's algorithm / BFS topological sort counting processed nodes",
+      "DFS with three-color cycle detection"
+    ],
+    "hint_ladder": [
+      "Try modelling the courses and prerequisites as something you can traverse. What would make finishing impossible?",
+      "This is a directed graph, and the question is whether it has a cycle. What are the standard ways to detect one?",
+      "Run a topological sort — repeatedly take courses with zero unmet prerequisites; if you process fewer than n courses, there's a cycle and the answer is no."
+    ],
+    "follow_ups": [
+      "How would you return one valid ordering of courses?",
+      "What's the complexity in terms of courses and prerequisite pairs?"
+    ]
+  },
+  {
+    "id": "lru-cache",
+    "title": "Design an LRU cache",
+    "topic": "design-hashmap-linkedlist",
+    "difficulty": "medium",
+    "spoken_prompt": "Design a least-recently-used cache with a fixed capacity. It needs a get operation that returns the value for a key, and a put operation that inserts or updates a key. When the cache is full, put should evict the least recently used entry. Both operations should run in constant time on average.",
+    "canonical_approaches": [
+      "hash map to doubly-linked-list nodes, list ordered by recency: O(1) get/put"
+    ],
+    "hint_ladder": [
+      "Which of the two requirements is harder: the lookups, or knowing what to evict?",
+      "You need constant-time lookup AND constant-time reordering by recency. What two structures could you combine?",
+      "Pair a hash map with a doubly linked list: the map points at list nodes, the list keeps recency order, and eviction pops the tail."
+    ],
+    "follow_ups": [
+      "How would you make this thread-safe?",
+      "What changes for an LFU cache instead?"
+    ]
+  }
+]

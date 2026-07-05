@@ -1,0 +1,12 @@
+Metadata-Version: 2.4
+Name: mockloop-agent
+Version: 0.1.0
+Summary: Voice-first AI mock interviewer: full-duplex voice loop, interview state machine, rubric evaluator
+Requires-Python: >=3.11
+Requires-Dist: pipecat-ai[anthropic,cartesia,deepgram,livekit,silero]
+Requires-Dist: anthropic
+Requires-Dist: fastapi
+Requires-Dist: uvicorn
+Requires-Dist: livekit-api
+Requires-Dist: python-dotenv
+Requires-Dist: loguru

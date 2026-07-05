@@ -1,0 +1,21 @@
+[project]
+name = "mockloop-agent"
+version = "0.1.0"
+description = "Voice-first AI mock interviewer: full-duplex voice loop, interview state machine, rubric evaluator"
+requires-python = ">=3.11"
+dependencies = [
+    "pipecat-ai[anthropic,cartesia,deepgram,livekit,silero]",
+    "anthropic",
+    "fastapi",
+    "uvicorn",
+    "livekit-api",
+    "python-dotenv",
+    "loguru",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["mockloop*"]

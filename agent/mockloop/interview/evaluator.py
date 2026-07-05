@@ -1,0 +1,115 @@
+"""Silent evaluator agent.
+
+Runs outside the voice loop, after the interview (and later, per-stage).
+Scores the transcript against an explicit rubric with evidence quotes, so
+feedback is anchored to what was actually said rather than vibes.
+"""
+
+import json
+from pathlib import Path
+from typing import Literal
+
+from anthropic import AsyncAnthropic
+from pydantic import BaseModel, Field
+
+from mockloop.config import EVALUATOR_MODEL, REPORTS_DIR
+from mockloop.interview.questions import Question
+
+Competency = Literal[
+    "communication",
+    "problem_solving",
+    "technical_depth",
+    "verification",
+]
+
+
+class CompetencyScore(BaseModel):
+    competency: Competency
+    score: int = Field(ge=1, le=5, description="1=clear no-hire signal, 5=strong hire signal")
+    rationale: str
+    evidence: list[str] = Field(
+        description="Verbatim candidate quotes from the transcript supporting the score"
+    )
+
+
+class HintRecord(BaseModel):
+    hint: str
+    why_needed: str
+
+
+class InterviewReport(BaseModel):
+    summary: str
+    competencies: list[CompetencyScore]
+    strengths: list[str]
+    gaps: list[str]
+    hints_needed: list[HintRecord]
+    readiness_score: int = Field(
+        ge=0, le=100, description="Calibrated readiness for a real onsite of this type"
+    )
+    next_drills: list[str] = Field(
+        description="Concrete practice suggestions targeting the weakest competencies"
+    )
+
+
+RUBRIC = """You are a calibrated interview evaluator, scoring a mock DSA
+interview transcript the way a trained interviewer fills out a debrief.
+
+Score each competency 1-5:
+- communication: thinks out loud, structures the discussion, asks clarifying
+  questions before diving in, states assumptions.
+- problem_solving: decomposes the problem, considers brute force then improves,
+  recovers from dead ends, uses hints efficiently (needing a level-1 nudge is
+  normal; needing the level-3 outline is a strong negative signal).
+- technical_depth: correct data-structure choices, correct and justified
+  complexity analysis, awareness of trade-offs.
+- verification: tests against examples and edge cases unprompted, traces code
+  or logic before declaring done.
+
+Rules:
+- Every score MUST cite verbatim evidence quotes from the transcript.
+- Do not inflate: a 3 is a normal competent performance. Reserve 5 for
+  genuinely exceptional signal.
+- readiness_score reflects how this performance would land in a real onsite:
+  50 means borderline, 75+ means likely pass for a mid-level bar.
+- hints_needed lists every hint the interviewer gave and why it was needed.
+"""
+
+
+class Evaluator:
+    def __init__(self, client: AsyncAnthropic | None = None):
+        self.client = client or AsyncAnthropic()
+
+    async def score_interview(
+        self, transcript: list[dict], question: Question
+    ) -> InterviewReport:
+        transcript_text = "\n".join(
+            f"{m['role'].upper()}: {m['content']}" for m in transcript
+        )
+        response = await self.client.messages.parse(
+            model=EVALUATOR_MODEL,
+            max_tokens=16000,
+            thinking={"type": "adaptive"},
+            system=RUBRIC,
+            messages=[
+                {
+                    "role": "user",
+                    "content": (
+                        f"Problem asked: {question.title} ({question.topic}, "
+                        f"{question.difficulty}).\n"
+                        f"Canonical approaches: {'; '.join(question.canonical_approaches)}\n\n"
+                        f"Transcript:\n{transcript_text}"
+                    ),
+                }
+            ],
+            output_format=InterviewReport,
+        )
+        return response.parsed_output
+
+
+def save_report(session_id: str, report: InterviewReport, question: Question) -> Path:
+    reports_dir = Path(REPORTS_DIR)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    path = reports_dir / f"{session_id}.json"
+    payload = {"question": question.id, "report": report.model_dump()}
+    path.write_text(json.dumps(payload, indent=2))
+    return path

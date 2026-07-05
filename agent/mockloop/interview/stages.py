@@ -1,0 +1,129 @@
+"""Interview state machine.
+
+Each stage carries its own conversational goal and its own turn-taking
+patience: rapid stages cut in quickly after silence, problem-solving stages
+give the candidate room to think. The voice pipeline reads `stop_secs` off
+the active stage and applies it to VAD endpointing on every transition.
+"""
+
+import time
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Stage:
+    name: str
+    goal: str
+    # Seconds of silence before the interviewer may take the turn.
+    stop_secs: float
+    # Soft time budget; the orchestrator nudges the interviewer to move on.
+    max_minutes: float
+
+
+DSA_LOOP: tuple[Stage, ...] = (
+    Stage(
+        name="intro",
+        goal=(
+            "Greet the candidate briefly, introduce yourself, and explain the "
+            "round: one algorithm problem, talked through out loud, ~30 minutes. "
+            "Ask if they're ready, then move on quickly."
+        ),
+        stop_secs=0.8,
+        max_minutes=2,
+    ),
+    Stage(
+        name="problem",
+        goal=(
+            "Present the problem statement conversationally. Do NOT read it like "
+            "a document — describe it the way a human interviewer would, with a "
+            "small concrete example. Then stop and let them digest."
+        ),
+        stop_secs=1.2,
+        max_minutes=3,
+    ),
+    Stage(
+        name="clarification",
+        goal=(
+            "Answer clarifying questions about inputs, edge cases, and "
+            "constraints. Volunteer nothing they didn't ask about. If they ask "
+            "no questions, gently probe whether they've considered edge cases."
+        ),
+        stop_secs=1.5,
+        max_minutes=4,
+    ),
+    Stage(
+        name="approach",
+        goal=(
+            "Let the candidate reason toward an approach out loud. This is the "
+            "heart of the round: stay quiet while they think, interject only to "
+            "correct a factual misunderstanding of the problem or when they ask "
+            "you something. Use the hint ladder if they are stuck: level 1 is a "
+            "nudging question, level 2 names the relevant technique family, "
+            "level 3 outlines the approach. Never write the solution for them. "
+            "Push back on complexity claims: ask them to justify time and space."
+        ),
+        stop_secs=2.5,
+        max_minutes=15,
+    ),
+    Stage(
+        name="walkthrough",
+        goal=(
+            "Have them walk through their solution on a concrete example, "
+            "including at least one edge case. Probe anything hand-waved. Ask "
+            "one follow-up variation if time allows."
+        ),
+        stop_secs=2.0,
+        max_minutes=6,
+    ),
+    Stage(
+        name="wrapup",
+        goal=(
+            "Wrap up warmly: thank them, tell them a written feedback report "
+            "with rubric scores is being prepared, and say goodbye. Keep it "
+            "under thirty seconds of speech."
+        ),
+        stop_secs=0.8,
+        max_minutes=1,
+    ),
+)
+
+
+@dataclass
+class StageManager:
+    stages: tuple[Stage, ...] = DSA_LOOP
+    index: int = 0
+    entered_at: float = field(default_factory=time.monotonic)
+    hints_given: int = 0
+
+    @property
+    def current(self) -> Stage:
+        return self.stages[self.index]
+
+    @property
+    def is_last(self) -> bool:
+        return self.index >= len(self.stages) - 1
+
+    def minutes_in_stage(self) -> float:
+        return (time.monotonic() - self.entered_at) / 60.0
+
+    def overtime(self) -> bool:
+        return self.minutes_in_stage() > self.current.max_minutes
+
+    def advance(self) -> Stage:
+        if not self.is_last:
+            self.index += 1
+            self.entered_at = time.monotonic()
+        return self.current
+
+    def stage_instruction(self) -> str:
+        stage = self.current
+        nudge = ""
+        if self.overtime():
+            nudge = (
+                " You are over the time budget for this stage — steer the "
+                "conversation toward wrapping this stage up now."
+            )
+        return (
+            f"CURRENT STAGE: {stage.name}. {stage.goal}{nudge} When this "
+            "stage's goal is met, call the advance_stage tool to move on."
+        )
