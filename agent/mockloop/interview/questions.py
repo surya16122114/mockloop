@@ -43,3 +43,19 @@ class Concept:
 def pick_concepts(n: int = 6) -> list[Concept]:
     bank = [Concept(**c) for c in json.loads(CONCEPTS_PATH.read_text())]
     return random.sample(bank, min(n, len(bank)))
+
+
+DESIGNS_PATH = Path(__file__).parent.parent / "data" / "designs.json"
+
+
+@dataclass(frozen=True)
+class Design:
+    id: str
+    title: str
+    spoken_prompt: str
+    probe_points: list[str]
+
+
+def pick_design() -> Design:
+    bank = [Design(**d) for d in json.loads(DESIGNS_PATH.read_text())]
+    return random.choice(bank)

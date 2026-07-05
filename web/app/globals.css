@@ -447,6 +447,25 @@ select {
   justify-content: center;
 }
 
+.callwrap.wide {
+  max-width: 1400px;
+}
+
+.callgrid {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.wbpanel {
+  height: 76vh;
+  background: #1b1b22;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid #23252b;
+}
+
 .callbody {
   display: flex;
   flex-direction: column;

@@ -13,7 +13,7 @@ from pipecat.adapters.schemas.function_schema import FunctionSchema
 from pipecat.adapters.schemas.tools_schema import ToolsSchema
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.frames.frames import EndFrame, LLMRunFrame
+from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame, LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineParams, PipelineTask
@@ -32,14 +32,51 @@ from mockloop import auth, config
 from mockloop.interview.companies import Persona, SessionConfig
 from mockloop.interview.evaluator import Evaluator, save_report
 from mockloop.ops.success_agent import run_followup
-from mockloop.interview.questions import Concept, Question, pick_concepts, pick_question
+from mockloop.interview.questions import (
+    Concept,
+    Design,
+    Question,
+    pick_concepts,
+    pick_design,
+    pick_question,
+)
 from mockloop.interview.stages import (
     BEHAVIORAL_LOOP,
     DSA_LOOP,
+    FULL_LOOP,
     RAPID_LOOP,
     StageManager,
 )
 from mockloop.resume import claims_briefing, load_claims
+
+# Live pipeline tasks by session, so the server can inject whiteboard
+# updates into a running interview.
+_LIVE_TASKS: dict[str, "PipelineTask"] = {}
+
+
+async def push_whiteboard(session_id: str, summary: str) -> bool:
+    task = _LIVE_TASKS.get(session_id)
+    if task is None:
+        return False
+    await task.queue_frames(
+        [
+            LLMMessagesAppendFrame(
+                messages=[
+                    {
+                        "role": "user",
+                        "content": (
+                            f"[whiteboard] The candidate's whiteboard now "
+                            f"shows: {summary}. This is context, not speech — "
+                            "react to it naturally when you next talk."
+                        ),
+                    }
+                ]
+            )
+        ]
+    )
+    logger.info(f"[{session_id}] whiteboard update injected ({len(summary)} chars)")
+    return True
+
 
 VOICE_STYLE = """You are speaking out loud over a voice call. Style rules:
 - Short conversational turns; one thought at a time. No lists, no markdown,
@@ -51,12 +88,27 @@ VOICE_STYLE = """You are speaking out loud over a voice call. Style rules:
 - Acknowledge interruptions gracefully and yield the floor."""
 
 
+def _coding_block(question: Question) -> str:
+    hints = "\n".join(
+        f"  level {i + 1}: {h}" for i, h in enumerate(question.hint_ladder)
+    )
+    return f"""
+THE CODING PROBLEM (do not reveal before its section):
+Title: {question.title}
+Statement to convey conversationally: {question.spoken_prompt}
+Acceptable approaches: {"; ".join(question.canonical_approaches)}
+Hint ladder — use in order, only when genuinely stuck, count every hint:
+{hints}
+"""
+
+
 def _system_prompt(
     cfg: SessionConfig,
     stages: StageManager,
     question: Question | None,
     concepts: list[Concept] | None,
     briefing: str | None = None,
+    design: Design | None = None,
 ) -> str:
     p = cfg.persona
     header = f"""You are {p.interviewer}, a senior software engineer at {p.company},
@@ -68,7 +120,29 @@ reveal the rubric, and never solve the problem for the candidate.
 {VOICE_STYLE}
 """
 
-    if cfg.mode == "behavioral" and briefing:
+    if cfg.mode == "full" and question and design:
+        probe_points = "\n".join(f"  - {p}" for p in design.probe_points)
+        brief_block = (
+            f"""
+YOUR BRIEFING ON THE CANDIDATE (from their resume — quote claims back when
+probing; never reveal you have written probes):
+{briefing}
+"""
+            if briefing
+            else ""
+        )
+        body = f"""{brief_block}{_coding_block(question)}
+THE DESIGN PROMPT (do not reveal before its section):
+Title: {design.title}
+Statement to convey conversationally: {design.spoken_prompt}
+Probe points — go deep on whichever the candidate's design makes relevant:
+{probe_points}
+
+WHITEBOARD: the candidate has a whiteboard; updates arrive in the
+conversation as [whiteboard] notes describing what they drew. Treat them as
+part of their answer — reference shapes and labels by name when reacting.
+"""
+    elif cfg.mode == "behavioral" and briefing:
         body = f"""
 YOUR BRIEFING ON THE CANDIDATE (extracted from their resume — quote their
 claims back to them when probing; never reveal you have written probes):
@@ -179,7 +253,25 @@ async def run_interview(
     question: Question | None = None
     concepts: list[Concept] | None = None
     briefing: str | None = None
-    if cfg.mode == "behavioral":
+    design: Design | None = None
+    if cfg.mode == "full":
+        graph = load_claims(user_id)
+        briefing = claims_briefing(graph) if graph else None
+        question = pick_question()
+        design = pick_design()
+        stages = StageManager(stages=FULL_LOOP)
+        case = (
+            "Full interview loop: behavioral, coding, and system design "
+            "sections in one session. Score the transcript as a whole but "
+            "note per-section signal in the summary.\n"
+            f"Coding problem: {question.title} — canonical approaches: "
+            f"{'; '.join(question.canonical_approaches)}.\n"
+            f"Design prompt: {design.title} — probe points: "
+            f"{'; '.join(design.probe_points)}."
+        )
+        if briefing:
+            case += f"\nBehavioral briefing:\n{briefing}"
+    elif cfg.mode == "behavioral":
         graph = load_claims(user_id)
         if graph is None:
             raise RuntimeError("behavioral mode requires an uploaded resume")
@@ -244,7 +336,9 @@ async def run_interview(
         messages=[
             {
                 "role": "system",
-                "content": _system_prompt(cfg, stages, question, concepts, briefing),
+                "content": _system_prompt(
+                    cfg, stages, question, concepts, briefing, design
+                ),
             }
         ],
         tools=ToolsSchema(standard_tools=[advance_schema]),
@@ -360,9 +454,11 @@ async def run_interview(
         await task.queue_frame(EndFrame())
 
     runner = PipelineRunner(handle_sigint=False)
+    _LIVE_TASKS[session_id] = task
     try:
         await runner.run(task)
     finally:
+        _LIVE_TASKS.pop(session_id, None)
         await _finish_and_report()
 
 

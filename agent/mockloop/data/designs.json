@@ -1,0 +1,35 @@
+[
+  {
+    "id": "url-shortener",
+    "title": "URL shortener",
+    "spoken_prompt": "Let's do a bit of design. Sketch me a URL shortener — think bit.ly: shorten a long URL, redirect on visit. Start with requirements and rough scale, then walk me through your components.",
+    "probe_points": [
+      "how the short code is generated and collision handling",
+      "read-heavy traffic: caching strategy and where the cache sits",
+      "what breaks at 100x scale and what they'd shard on",
+      "analytics: counting clicks without slowing redirects"
+    ]
+  },
+  {
+    "id": "rate-limiter",
+    "title": "Distributed rate limiter",
+    "spoken_prompt": "Design a rate limiter for a public API — say, one thousand requests per user per hour, enforced across many API servers. Walk me through where the state lives and how a request gets accepted or rejected.",
+    "probe_points": [
+      "algorithm choice: token bucket vs sliding window and why",
+      "centralized state (Redis) vs local counters and the consistency trade-off",
+      "what happens when the rate-limit store is down: fail open or closed",
+      "hot keys: one abusive user hammering a single shard"
+    ]
+  },
+  {
+    "id": "notification-service",
+    "title": "Notification service",
+    "spoken_prompt": "Design a notification service for an app like ours: email, push, and SMS, triggered by events from other services. Millions of users. Where do events come in, and how does a notification reliably reach a phone?",
+    "probe_points": [
+      "queueing and what happens when a downstream provider is slow",
+      "exactly-once vs at-least-once delivery and dedup at the edge",
+      "user preferences and quiet hours: where that check lives",
+      "retries with backoff and the poison-message problem"
+    ]
+  }
+]

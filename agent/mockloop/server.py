@@ -15,7 +15,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from mockloop import auth, billing, config
-from mockloop.bot import run_interview
+from mockloop.bot import push_whiteboard, run_interview
 from mockloop.interview.companies import LEVELS, MODES, ROLES, SessionConfig
 from mockloop.ops import ledger
 from mockloop.resume import (
@@ -196,7 +196,26 @@ async def get_report(session_id: str, user: dict = Depends(require_user)):
     return json.loads(path.read_text())
 
 
-MODE_LABELS = {"behavioral": "behavioral", "dsa": "verbal DSA", "rapid": "rapid check"}
+class WhiteboardUpdate(BaseModel):
+    summary: str
+
+
+@app.post("/whiteboard/{session_id}")
+async def whiteboard_update(
+    session_id: str, req: WhiteboardUpdate, user: dict = Depends(require_user)
+):
+    ok = await push_whiteboard(session_id, req.summary.strip()[:2000])
+    if not ok:
+        raise HTTPException(status_code=404, detail="no live session with that id")
+    return {"ok": True}
+
+
+MODE_LABELS = {
+    "behavioral": "behavioral",
+    "dsa": "verbal DSA",
+    "rapid": "rapid check",
+    "full": "full loop",
+}
 
 
 @app.get("/sessions")

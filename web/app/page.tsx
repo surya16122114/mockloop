@@ -7,7 +7,14 @@ import {
   useVoiceAssistant,
 } from "@livekit/components-react";
 import { Track } from "livekit-client";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+import "@excalidraw/excalidraw/index.css";
+
+const Excalidraw = dynamic(
+  async () => (await import("@excalidraw/excalidraw")).Excalidraw,
+  { ssr: false }
+);
 
 const AGENT_SERVER =
   process.env.NEXT_PUBLIC_AGENT_SERVER ?? "http://localhost:8000";
@@ -73,6 +80,10 @@ const TAGLINES: Record<string, (has: boolean) => string> = {
   behavioral: () => "has read your resume. All of it.",
   dsa: () => "brought an algorithm problem. And opinions.",
   rapid: () => "six quick questions. No warm-up.",
+  full: (has) =>
+    has
+      ? "the whole loop: your resume, a problem, a design. ~45 min."
+      : "the whole loop: background, a problem, a design. ~45 min.",
 };
 
 const DRILLS: Record<string, string> = {
@@ -166,16 +177,83 @@ function AuthScreen({ onAuth }: { onAuth: (a: Auth) => void }) {
   );
 }
 
+function summarizeScene(elements: readonly any[]): string {
+  const alive = elements.filter((e) => !e.isDeleted);
+  const byId = new Map(alive.map((e) => [e.id, e]));
+  const labelOf = (el: any): string => {
+    if (!el) return "?";
+    if (el.type === "text") return (el.text ?? "").slice(0, 40) || "?";
+    const bound = (el.boundElements ?? []).find((b: any) => b.type === "text");
+    const t = bound ? byId.get(bound.id) : null;
+    return ((t as any)?.text ?? "").slice(0, 40) || el.type;
+  };
+  const shapes = alive.filter((e) =>
+    ["rectangle", "ellipse", "diamond"].includes(e.type)
+  );
+  const arrows = alive.filter((e) => e.type === "arrow");
+  const freeText = alive.filter((e) => e.type === "text" && !e.containerId);
+  const parts: string[] = [];
+  if (shapes.length)
+    parts.push(`boxes: ${shapes.map(labelOf).join(", ")}`);
+  if (arrows.length)
+    parts.push(
+      `arrows: ${arrows
+        .map(
+          (a) =>
+            `${labelOf(byId.get(a.startBinding?.elementId))} -> ${labelOf(
+              byId.get(a.endBinding?.elementId)
+            )}`
+        )
+        .join("; ")}`
+    );
+  if (freeText.length)
+    parts.push(
+      `notes: ${freeText.map((t) => (t.text ?? "").slice(0, 60)).join(" | ")}`
+    );
+  return parts.join(". ");
+}
+
+function Whiteboard({ auth, sessionId }: { auth: Auth; sessionId: string }) {
+  const last = useRef("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  return (
+    <div className="wbpanel">
+      <Excalidraw
+        theme="dark"
+        onChange={(elements: readonly any[]) => {
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => {
+            const summary = summarizeScene(elements);
+            if (!summary || summary === last.current) return;
+            last.current = summary;
+            fetch(`${AGENT_SERVER}/whiteboard/${sessionId}`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...authHeaders(auth),
+              },
+              body: JSON.stringify({ summary }),
+            }).catch(() => {});
+          }, 2000);
+        }}
+      />
+    </div>
+  );
+}
+
 function CallScreen({
+  auth,
   session,
   onEnd,
 }: {
+  auth: Auth;
   session: Session;
   onEnd: () => void;
 }) {
+  const [wb, setWb] = useState(false);
   const persona = COMPANIES.find((c) => c.label === session.company);
   return (
-    <main className="callwrap">
+    <main className={wb ? "callwrap wide" : "callwrap"}>
       <LiveKitRoom
         serverUrl={session.url}
         token={session.token}
@@ -184,13 +262,18 @@ function CallScreen({
         video={false}
         onDisconnected={onEnd}
       >
-        <CallBody
-          name={session.interviewer}
-          company={session.company}
-          bg={persona?.bg ?? "#243447"}
-          fg={persona?.fg ?? "#9fc3e8"}
-          onEnd={onEnd}
-        />
+        <div className={wb ? "callgrid" : ""}>
+          <CallBody
+            name={session.interviewer}
+            company={session.company}
+            bg={persona?.bg ?? "#243447"}
+            fg={persona?.fg ?? "#9fc3e8"}
+            onEnd={onEnd}
+            wb={wb}
+            onToggleWb={() => setWb((v) => !v)}
+          />
+          {wb && <Whiteboard auth={auth} sessionId={session.session_id} />}
+        </div>
         <RoomAudioRenderer />
       </LiveKitRoom>
     </main>
@@ -203,12 +286,16 @@ function CallBody({
   bg,
   fg,
   onEnd,
+  wb,
+  onToggleWb,
 }: {
   name: string;
   company: string;
   bg: string;
   fg: string;
   onEnd: () => void;
+  wb: boolean;
+  onToggleWb: () => void;
 }) {
   const { state } = useVoiceAssistant();
   return (
@@ -223,12 +310,17 @@ function CallBody({
       <div className="callname">{name}</div>
       <div className="dim">{company}</div>
       <p className="dim callhint">
-        Think out loud. Silence reads as thinking — cutting in is allowed.
+        {wb
+          ? "Sketch it — the interviewer can see your board."
+          : "Think out loud. Silence reads as thinking — cutting in is allowed."}
       </p>
       <div className="callcontrols">
         <TrackToggle source={Track.Source.Microphone} showIcon={false}>
           mic
         </TrackToggle>
+        <button onClick={onToggleWb}>
+          {wb ? "hide board" : "whiteboard"}
+        </button>
         <button className="hangup" onClick={onEnd} aria-label="End interview">
           end
         </button>
@@ -518,6 +610,7 @@ export default function Home() {
   if (session)
     return (
       <CallScreen
+        auth={auth}
         session={session}
         onEnd={() => {
           setEndedSession(session.session_id);
@@ -759,6 +852,7 @@ export default function Home() {
       <div className="tile bar">
           <span className="dim tiny">Round:</span>
           {[
+            { k: "full", label: "Full loop", need: true },
             { k: "behavioral", label: "Behavioral · resume", need: !!graph },
             { k: "dsa", label: "Verbal DSA", need: true },
             { k: "rapid", label: "Rapid check", need: true },

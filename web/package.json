@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
     "@livekit/components-react": "^2.9.0",
     "@livekit/components-styles": "^1.1.0",
     "livekit-client": "^2.13.0",

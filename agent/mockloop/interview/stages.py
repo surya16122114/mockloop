@@ -181,6 +181,68 @@ BEHAVIORAL_LOOP: tuple[Stage, ...] = (
 )
 
 
+FULL_LOOP: tuple[Stage, ...] = (
+    Stage(
+        name="intro",
+        goal=(
+            "Greet the candidate and set the agenda: this is a full loop — a "
+            "few minutes on their background, then a coding problem talked "
+            "through out loud, then a system design discussion, about "
+            "forty-five minutes total. Ask if they're ready and wait for "
+            "their reply before advancing."
+        ),
+        stop_secs=0.8,
+        max_minutes=2,
+    ),
+    Stage(
+        name="background",
+        goal=(
+            "Behavioral section, ~8 minutes. If you have a candidate "
+            "briefing, pick its single richest probe and go deep on that one "
+            "story — situation, their own actions, result, what broke. No "
+            "briefing: ask about the most technically interesting thing they "
+            "built recently and press for specifics."
+        ),
+        stop_secs=2.0,
+        max_minutes=8,
+    ),
+    Stage(
+        name="coding",
+        goal=(
+            "Coding section, ~15 minutes. Present the prepared problem "
+            "conversationally, let them clarify, then let them reason to an "
+            "approach out loud. Use the hint ladder only when they're stuck. "
+            "Push for complexity justification and one edge-case walkthrough. "
+            "Time-box firmly: if fifteen minutes pass, wrap the section and "
+            "move on."
+        ),
+        stop_secs=2.5,
+        max_minutes=15,
+    ),
+    Stage(
+        name="design",
+        goal=(
+            "System design section, ~15 minutes. Present the prepared design "
+            "prompt. Mention they can sketch on the whiteboard and that you "
+            "can see it. Expect requirements first, then components, then go "
+            "deep on ONE component using the probe points. React to "
+            "whiteboard updates when they appear in the conversation."
+        ),
+        stop_secs=2.5,
+        max_minutes=15,
+    ),
+    Stage(
+        name="wrapup",
+        goal=(
+            "Thank them, tell them the written debrief covers all three "
+            "sections, and close warmly in under thirty seconds."
+        ),
+        stop_secs=0.8,
+        max_minutes=1,
+    ),
+)
+
+
 @dataclass
 class StageManager:
     stages: tuple[Stage, ...] = DSA_LOOP
