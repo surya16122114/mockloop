@@ -12,7 +12,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from mockloop import config
-from mockloop.interview.questions import Question
 
 Competency = Literal[
     "communication",
@@ -50,8 +49,9 @@ class InterviewReport(BaseModel):
     )
 
 
-RUBRIC = """You are a calibrated interview evaluator, scoring a mock DSA
-interview transcript the way a trained interviewer fills out a debrief.
+RUBRIC = """You are a calibrated interview evaluator, scoring a mock
+technical interview transcript the way a trained interviewer fills out a
+debrief.
 
 Score each competency 1-5:
 - communication: thinks out loud, structures the discussion, asks clarifying
@@ -74,26 +74,17 @@ Rules:
 """
 
 
-def _case_text(transcript: list[dict], question: Question) -> str:
-    transcript_text = "\n".join(
-        f"{m['role'].upper()}: {m['content']}" for m in transcript
-    )
-    return (
-        f"Problem asked: {question.title} ({question.topic}, "
-        f"{question.difficulty}).\n"
-        f"Canonical approaches: {'; '.join(question.canonical_approaches)}\n\n"
-        f"Transcript:\n{transcript_text}"
-    )
-
-
 class Evaluator:
     def __init__(self):
         self.provider = "anthropic" if config.ANTHROPIC_API_KEY else "openai"
 
     async def score_interview(
-        self, transcript: list[dict], question: Question
+        self, transcript: list[dict], case: str
     ) -> InterviewReport:
-        case = _case_text(transcript, question)
+        transcript_text = "\n".join(
+            f"{m['role'].upper()}: {m['content']}" for m in transcript
+        )
+        case = f"{case}\n\nTranscript:\n{transcript_text}"
         if self.provider == "anthropic":
             return await self._score_anthropic(case)
         return await self._score_openai(case)
@@ -128,10 +119,10 @@ class Evaluator:
         return report
 
 
-def save_report(session_id: str, report: InterviewReport, question: Question) -> Path:
+def save_report(session_id: str, report: InterviewReport, case: str) -> Path:
     reports_dir = Path(config.REPORTS_DIR)
     reports_dir.mkdir(parents=True, exist_ok=True)
     path = reports_dir / f"{session_id}.json"
-    payload = {"question": question.id, "report": report.model_dump()}
+    payload = {"case": case, "report": report.model_dump()}
     path.write_text(json.dumps(payload, indent=2))
     return path

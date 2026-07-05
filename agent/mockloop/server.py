@@ -10,9 +10,11 @@ import uvicorn
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from livekit import api
+from pydantic import BaseModel
 
 from mockloop import config
 from mockloop.bot import run_interview
+from mockloop.interview.companies import LEVELS, MODES, ROLES, SessionConfig
 
 app = FastAPI(title="mockloop")
 app.add_middleware(
@@ -35,13 +37,26 @@ def _token(identity: str, room: str) -> str:
     )
 
 
+class SessionRequest(BaseModel):
+    mode: str = "dsa"
+    company: str = "bigtech"
+    level: str = LEVELS[0]
+    role: str = ROLES[0]
+
+
 @app.post("/session")
-async def create_session():
+async def create_session(req: SessionRequest | None = None):
+    req = req or SessionRequest()
+    if req.mode not in MODES:
+        raise HTTPException(status_code=400, detail=f"unsupported mode {req.mode!r}")
+    cfg = SessionConfig(
+        mode=req.mode, company=req.company, level=req.level, role=req.role
+    )
     session_id = uuid.uuid4().hex[:12]
     room = f"mockloop-{session_id}"
 
     bot = asyncio.create_task(
-        run_interview(room, _token("interviewer", room), session_id)
+        run_interview(room, _token("interviewer", room), session_id, cfg)
     )
     _bot_tasks.add(bot)
     bot.add_done_callback(_bot_tasks.discard)
@@ -50,6 +65,8 @@ async def create_session():
         "url": config.LIVEKIT_URL,
         "token": _token("candidate", room),
         "session_id": session_id,
+        "interviewer": cfg.persona.interviewer,
+        "company": cfg.persona.company,
     }
 
 

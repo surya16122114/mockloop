@@ -26,7 +26,8 @@ DSA_LOOP: tuple[Stage, ...] = (
         goal=(
             "Greet the candidate briefly, introduce yourself, and explain the "
             "round: one algorithm problem, talked through out loud, ~30 minutes. "
-            "Ask if they're ready, then move on quickly."
+            "Ask if they're ready, then STOP and wait for their reply. Only "
+            "advance after they have responded."
         ),
         stop_secs=0.8,
         max_minutes=2,
@@ -81,6 +82,42 @@ DSA_LOOP: tuple[Stage, ...] = (
             "Wrap up warmly: thank them, tell them a written feedback report "
             "with rubric scores is being prepared, and say goodbye. Keep it "
             "under thirty seconds of speech."
+        ),
+        stop_secs=0.8,
+        max_minutes=1,
+    ),
+)
+
+
+RAPID_LOOP: tuple[Stage, ...] = (
+    Stage(
+        name="intro",
+        goal=(
+            "Greet the candidate in one breath: this is a rapid-fire concept "
+            "round — quick spoken questions, short answers, no code. Ask if "
+            "they're ready and wait for their reply before advancing."
+        ),
+        stop_secs=0.8,
+        max_minutes=1,
+    ),
+    Stage(
+        name="rapid_fire",
+        goal=(
+            "Ask your prepared concept questions ONE at a time, in order. "
+            "After each answer give a one-sentence verdict — confirm what was "
+            "right, name what was missed — then immediately ask the next "
+            "question. No teaching mid-round, no multi-part questions. If an "
+            "answer rambles past a minute, cut in politely and move on."
+        ),
+        stop_secs=1.0,
+        max_minutes=8,
+    ),
+    Stage(
+        name="wrapup",
+        goal=(
+            "Give a 30-second verbal scorecard: which topics were solid, which "
+            "to review. Mention the written report, thank them, and say "
+            "goodbye."
         ),
         stop_secs=0.8,
         max_minutes=1,

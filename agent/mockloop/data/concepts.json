@@ -1,0 +1,74 @@
+[
+  {
+    "id": "db-indexing",
+    "topic": "databases",
+    "question": "What actually happens inside the database when you add an index to a column, and what's the cost of having one?",
+    "ideal_points": ["B-tree (or similar) structure maintained alongside the table", "reads on that column become O(log n) instead of scans", "writes slow down because every insert/update maintains the index", "extra storage"]
+  },
+  {
+    "id": "os-process-thread",
+    "topic": "operating systems",
+    "question": "What's the real difference between a process and a thread, beyond the textbook one-liner?",
+    "ideal_points": ["separate address space vs shared address space", "context switch cost difference", "isolation and failure blast radius", "IPC vs shared memory communication"]
+  },
+  {
+    "id": "net-tcp-handshake",
+    "topic": "networking",
+    "question": "Walk me through the TCP three-way handshake and why it needs exactly three messages.",
+    "ideal_points": ["SYN, SYN-ACK, ACK", "both sides need to confirm the other can send AND receive", "sequence number synchronization", "two messages can't confirm bidirectional reachability"]
+  },
+  {
+    "id": "ds-hash-collisions",
+    "topic": "data structures",
+    "question": "Your hash map is getting slow. What's probably happening under the hood, and how do implementations deal with it?",
+    "ideal_points": ["collisions degrade buckets to linked lists / O(n)", "chaining vs open addressing", "load factor and resizing", "Java treeifies buckets to O(log n)"]
+  },
+  {
+    "id": "dist-cap",
+    "topic": "distributed systems",
+    "question": "Explain the CAP theorem with a concrete example of choosing one side over the other.",
+    "ideal_points": ["under partition you must pick consistency or availability", "CP example like a bank ledger or ZooKeeper", "AP example like a shopping cart or DNS", "no partition means no trade-off needed"]
+  },
+  {
+    "id": "cache-invalidation",
+    "topic": "caching",
+    "question": "You put a cache in front of your database and now users sometimes see stale data. What are your options?",
+    "ideal_points": ["TTL-based expiry and its staleness window", "write-through vs write-behind vs cache-aside", "explicit invalidation on write", "trade-off between freshness, complexity, and load"]
+  },
+  {
+    "id": "conc-deadlock",
+    "topic": "concurrency",
+    "question": "What conditions have to hold for a deadlock, and which one do real systems usually break?",
+    "ideal_points": ["mutual exclusion, hold-and-wait, no preemption, circular wait", "breaking circular wait via lock ordering", "timeouts / try-lock as pragmatic escape", "detection vs prevention"]
+  },
+  {
+    "id": "api-idempotency",
+    "topic": "APIs",
+    "question": "Why does idempotency matter for a payments API, and how would you actually implement it?",
+    "ideal_points": ["retries happen (timeouts, at-least-once delivery)", "idempotency keys stored server-side", "same key returns the original result, not a second charge", "PUT vs POST semantics"]
+  },
+  {
+    "id": "db-isolation",
+    "topic": "databases",
+    "question": "What can go wrong at READ COMMITTED isolation that SERIALIZABLE prevents, and why doesn't everyone just use SERIALIZABLE?",
+    "ideal_points": ["non-repeatable reads and phantoms", "write skew example", "serializable costs throughput via locking or aborts", "most apps tolerate weaker isolation for speed"]
+  },
+  {
+    "id": "mq-delivery",
+    "topic": "messaging",
+    "question": "Your queue promises at-least-once delivery. What does that force you to do on the consumer side?",
+    "ideal_points": ["duplicates will happen", "idempotent consumers or dedup via message IDs", "ack after processing, not before", "exactly-once is really at-least-once plus dedup"]
+  },
+  {
+    "id": "storage-lsm-btree",
+    "topic": "storage engines",
+    "question": "Why do write-heavy systems like Cassandra use LSM trees instead of B-trees?",
+    "ideal_points": ["sequential writes to memtable + SSTables vs random-write page updates", "compaction cost paid in background", "read amplification as the trade-off", "bloom filters to save reads"]
+  },
+  {
+    "id": "lb-strategies",
+    "topic": "systems",
+    "question": "You have a load balancer in front of ten servers. When is round-robin the wrong choice?",
+    "ideal_points": ["heterogeneous request costs or server capacity", "sticky sessions / stateful servers", "least-connections or latency-aware alternatives", "consistent hashing when cache locality matters"]
+  }
+]

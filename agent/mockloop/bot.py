@@ -29,9 +29,10 @@ from pipecat.services.llm_service import FunctionCallParams
 from pipecat.transports.livekit.transport import LiveKitParams, LiveKitTransport
 
 from mockloop import config
+from mockloop.interview.companies import Persona, SessionConfig
 from mockloop.interview.evaluator import Evaluator, save_report
-from mockloop.interview.questions import Question, pick_question
-from mockloop.interview.stages import StageManager
+from mockloop.interview.questions import Concept, Question, pick_concepts, pick_question
+from mockloop.interview.stages import DSA_LOOP, RAPID_LOOP, StageManager
 
 VOICE_STYLE = """You are speaking out loud over a voice call. Style rules:
 - Short conversational turns; one thought at a time. No lists, no markdown,
@@ -43,18 +44,39 @@ VOICE_STYLE = """You are speaking out loud over a voice call. Style rules:
 - Acknowledge interruptions gracefully and yield the floor."""
 
 
-def _system_prompt(question: Question, stages: StageManager) -> str:
-    hints = "\n".join(
-        f"  level {i + 1}: {h}" for i, h in enumerate(question.hint_ladder)
-    )
-    followups = "\n".join(f"  - {f}" for f in question.follow_ups)
-    return f"""You are a senior software engineer conducting a real technical
-phone screen for a top-tier tech company. You are warm but hold a high bar.
-You never reveal that you are an AI, never reveal the rubric, and never
-solve the problem for the candidate.
+def _system_prompt(
+    cfg: SessionConfig,
+    stages: StageManager,
+    question: Question | None,
+    concepts: list[Concept] | None,
+) -> str:
+    p = cfg.persona
+    header = f"""You are {p.interviewer}, a senior software engineer at {p.company},
+conducting a real technical phone screen. {p.style}
+Calibrate difficulty and expectations to a {cfg.level} {cfg.role} candidate.
+You are warm but hold a high bar. You never reveal that you are an AI, never
+reveal the rubric, and never solve the problem for the candidate.
 
 {VOICE_STYLE}
+"""
 
+    if cfg.mode == "rapid" and concepts:
+        qblock = "\n".join(
+            f"{i + 1}. ({c.topic}) {c.question}\n"
+            f"   Listen for: {'; '.join(c.ideal_points)}"
+            for i, c in enumerate(concepts)
+        )
+        body = f"""
+YOUR PREPARED RAPID-FIRE QUESTIONS (ask in order, one at a time):
+{qblock}
+"""
+    else:
+        assert question is not None
+        hints = "\n".join(
+            f"  level {i + 1}: {h}" for i, h in enumerate(question.hint_ladder)
+        )
+        followups = "\n".join(f"  - {f}" for f in question.follow_ups)
+        body = f"""
 THE PROBLEM YOU WILL ASK (do not reveal ahead of the problem stage):
 Title: {question.title}
 Statement to convey conversationally: {question.spoken_prompt}
@@ -64,7 +86,9 @@ and count every hint you give:
 {hints}
 Follow-up variations if time allows:
 {followups}
+"""
 
+    return f"""{header}{body}
 THE INTERVIEW RUNS IN STAGES. You control progression by calling the
 advance_stage tool when the current stage's goal is met. Calling it after
 the final stage ends the interview.
@@ -83,10 +107,13 @@ def _make_stt():
     )
 
 
-def _make_tts():
+def _make_tts(persona: Persona):
     if config.TTS_PROVIDER == "cartesia":
         return CartesiaTTSService(
-            api_key=config.CARTESIA_API_KEY, voice_id=config.CARTESIA_VOICE_ID
+            api_key=config.CARTESIA_API_KEY,
+            settings=CartesiaTTSService.Settings(
+                voice=persona.cartesia_voice_id or config.CARTESIA_VOICE_ID
+            ),
         )
     from pipecat.services.openai.tts import OpenAITTSService
 
@@ -118,10 +145,34 @@ def _make_llm():
     )
 
 
-async def run_interview(room_name: str, bot_token: str, session_id: str) -> None:
-    question = pick_question()
-    stages = StageManager()
-    logger.info(f"[{session_id}] starting interview, question={question.id}")
+async def run_interview(
+    room_name: str,
+    bot_token: str,
+    session_id: str,
+    cfg: SessionConfig | None = None,
+) -> None:
+    cfg = cfg or SessionConfig()
+    question: Question | None = None
+    concepts: list[Concept] | None = None
+    if cfg.mode == "rapid":
+        concepts = pick_concepts()
+        stages = StageManager(stages=RAPID_LOOP)
+        case = "Rapid-fire concept round. Questions asked: " + "; ".join(
+            f"{c.topic}: {c.question}" for c in concepts
+        )
+    else:
+        question = pick_question()
+        stages = StageManager(stages=DSA_LOOP)
+        case = (
+            f"Problem asked: {question.title} ({question.topic}, "
+            f"{question.difficulty}). Canonical approaches: "
+            f"{'; '.join(question.canonical_approaches)}"
+        )
+    case += f"\nCandidate target: {cfg.level}, {cfg.role} role. Calibrate scores to that bar."
+    logger.info(
+        f"[{session_id}] starting {cfg.mode} interview as "
+        f"{cfg.persona.interviewer}@{cfg.persona.company} for {cfg.level} {cfg.role}"
+    )
 
     # With smart-turn, the semantic model owns end-of-turn and VAD must stay
     # at its recommended 0.2s; stage-aware VAD patience only applies in the
@@ -140,7 +191,7 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
     )
 
     stt = _make_stt()
-    tts = _make_tts()
+    tts = _make_tts(cfg.persona)
     llm = _make_llm()
 
     advance_schema = FunctionSchema(
@@ -153,7 +204,12 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
         required=[],
     )
     context = LLMContext(
-        messages=[{"role": "system", "content": _system_prompt(question, stages)}],
+        messages=[
+            {
+                "role": "system",
+                "content": _system_prompt(cfg, stages, question, concepts),
+            }
+        ],
         tools=ToolsSchema(standard_tools=[advance_schema]),
     )
 
@@ -221,8 +277,8 @@ async def run_interview(room_name: str, bot_token: str, session_id: str) -> None
             logger.info(f"[{session_id}] transcript too short, skipping report")
             return
         try:
-            report = await Evaluator().score_interview(transcript, question)
-            path = save_report(session_id, report, question)
+            report = await Evaluator().score_interview(transcript, case)
+            path = save_report(session_id, report, case)
             logger.info(f"[{session_id}] report written to {path}")
         except Exception:
             logger.exception(f"[{session_id}] evaluator failed")
