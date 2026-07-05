@@ -210,7 +210,9 @@ function summarizeScene(elements: readonly any[]): string {
     );
   if (freeText.length)
     parts.push(
-      `notes: ${freeText.map((t) => (t.text ?? "").slice(0, 60)).join(" | ")}`
+      `notes/code: ${freeText
+        .map((t) => (t.text ?? "").slice(0, 400))
+        .join(" ||| ")}`
     );
   return parts.join(". ");
 }
