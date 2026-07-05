@@ -17,7 +17,7 @@ from mockloop.bot import run_interview
 app = FastAPI(title="mockloop")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origin_regex=r"http://localhost:\d+",
     allow_methods=["*"],
     allow_headers=["*"],
 )
