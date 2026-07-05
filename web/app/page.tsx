@@ -4,7 +4,9 @@ import {
   LiveKitRoom,
   RoomAudioRenderer,
   TrackToggle,
-  useVoiceAssistant,
+  useLocalParticipant,
+  useRemoteParticipants,
+  useSpeakingParticipants,
 } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import dynamic from "next/dynamic";
@@ -297,10 +299,20 @@ function CallBody({
   wb: boolean;
   onToggleWb: () => void;
 }) {
-  const { state } = useVoiceAssistant();
+  const remotes = useRemoteParticipants();
+  const speakers = useSpeakingParticipants();
+  const { localParticipant } = useLocalParticipant();
+  const interviewer = remotes.find((p) => p.identity === "interviewer");
+  const state = !interviewer
+    ? "ringing…"
+    : speakers.some((p) => p.identity === "interviewer")
+      ? `${name} is speaking`
+      : speakers.some((p) => p.identity === localParticipant?.identity)
+        ? "hearing you"
+        : "listening…";
   return (
     <div className="callbody">
-      <div className="dim mono">{state ?? "connecting"}</div>
+      <div className="dim mono">{state}</div>
       <div
         className="bigavatar"
         style={{ background: bg, color: fg }}
