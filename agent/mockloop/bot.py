@@ -32,7 +32,13 @@ from mockloop import config
 from mockloop.interview.companies import Persona, SessionConfig
 from mockloop.interview.evaluator import Evaluator, save_report
 from mockloop.interview.questions import Concept, Question, pick_concepts, pick_question
-from mockloop.interview.stages import DSA_LOOP, RAPID_LOOP, StageManager
+from mockloop.interview.stages import (
+    BEHAVIORAL_LOOP,
+    DSA_LOOP,
+    RAPID_LOOP,
+    StageManager,
+)
+from mockloop.resume import claims_briefing, load_claims
 
 VOICE_STYLE = """You are speaking out loud over a voice call. Style rules:
 - Short conversational turns; one thought at a time. No lists, no markdown,
@@ -49,6 +55,7 @@ def _system_prompt(
     stages: StageManager,
     question: Question | None,
     concepts: list[Concept] | None,
+    briefing: str | None = None,
 ) -> str:
     p = cfg.persona
     header = f"""You are {p.interviewer}, a senior software engineer at {p.company},
@@ -60,7 +67,13 @@ reveal the rubric, and never solve the problem for the candidate.
 {VOICE_STYLE}
 """
 
-    if cfg.mode == "rapid" and concepts:
+    if cfg.mode == "behavioral" and briefing:
+        body = f"""
+YOUR BRIEFING ON THE CANDIDATE (extracted from their resume — quote their
+claims back to them when probing; never reveal you have written probes):
+{briefing}
+"""
+    elif cfg.mode == "rapid" and concepts:
         qblock = "\n".join(
             f"{i + 1}. ({c.topic}) {c.question}\n"
             f"   Listen for: {'; '.join(c.ideal_points)}"
@@ -154,7 +167,20 @@ async def run_interview(
     cfg = cfg or SessionConfig()
     question: Question | None = None
     concepts: list[Concept] | None = None
-    if cfg.mode == "rapid":
+    briefing: str | None = None
+    if cfg.mode == "behavioral":
+        graph = load_claims()
+        if graph is None:
+            raise RuntimeError("behavioral mode requires an uploaded resume")
+        briefing = claims_briefing(graph)
+        stages = StageManager(stages=BEHAVIORAL_LOOP)
+        case = (
+            "Behavioral round grounded in the candidate's resume. "
+            f"Interviewer briefing:\n{briefing}\n"
+            "Additionally assess: could they defend their own claims? Flag "
+            "any claim they could not substantiate."
+        )
+    elif cfg.mode == "rapid":
         concepts = pick_concepts()
         stages = StageManager(stages=RAPID_LOOP)
         case = "Rapid-fire concept round. Questions asked: " + "; ".join(
@@ -207,7 +233,7 @@ async def run_interview(
         messages=[
             {
                 "role": "system",
-                "content": _system_prompt(cfg, stages, question, concepts),
+                "content": _system_prompt(cfg, stages, question, concepts, briefing),
             }
         ],
         tools=ToolsSchema(standard_tools=[advance_schema]),

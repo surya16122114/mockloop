@@ -203,3 +203,129 @@ button.primary:disabled {
   color: #c9c9d1;
   line-height: 1.6;
 }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.2rem;
+}
+
+.wordmark {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.pill {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid #26272e;
+  color: #9a9aa3;
+}
+
+.pill.accent {
+  background: #1a1d33;
+  border-color: #3a4170;
+  color: #aab6ff;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.7rem;
+  margin-bottom: 0.5rem;
+}
+
+.metric {
+  background: #16171c;
+  border-radius: 12px;
+  padding: 0.8rem 1rem;
+}
+
+.metric-label {
+  font-size: 0.72rem;
+  color: #6e6e78;
+  margin-bottom: 0.25rem;
+}
+
+.metric-value {
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.metric-value.small {
+  font-size: 1.05rem;
+  text-transform: capitalize;
+}
+
+.metric-value .up {
+  font-size: 0.8rem;
+  color: #7ee2a8;
+}
+
+.metric-value .down {
+  font-size: 0.8rem;
+  color: #f09595;
+}
+
+.filecard {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  background: #16171c;
+  border: 1px solid #26272e;
+  border-radius: 12px;
+  padding: 0.8rem 1rem;
+}
+
+.fileicon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #1a1d33;
+  color: #aab6ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.file-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.file-sub {
+  font-size: 0.78rem;
+  color: #9a9aa3;
+}
+
+button.ghost {
+  background: transparent;
+  border: 1px solid #3a3b44;
+  color: #c9c9d1;
+  border-radius: 8px;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+button.ghost:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.card.static {
+  cursor: default;
+}
+
+.probe {
+  margin-top: 0.5rem;
+  font-size: 0.72rem;
+  color: #e8c37e;
+  line-height: 1.45;
+}

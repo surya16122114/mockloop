@@ -125,6 +125,62 @@ RAPID_LOOP: tuple[Stage, ...] = (
 )
 
 
+BEHAVIORAL_LOOP: tuple[Stage, ...] = (
+    Stage(
+        name="intro",
+        goal=(
+            "Greet the candidate: this round is about their background and "
+            "the work on their resume, ~20 minutes, conversational. Ask if "
+            "they're ready and wait for their reply before advancing."
+        ),
+        stop_secs=0.8,
+        max_minutes=1,
+    ),
+    Stage(
+        name="background",
+        goal=(
+            "Ask them to walk you through their current role and what they "
+            "actually build day to day. Listen for specifics; if you get "
+            "buzzwords, ask for one concrete example."
+        ),
+        stop_secs=2.0,
+        max_minutes=4,
+    ),
+    Stage(
+        name="project_deep_dive",
+        goal=(
+            "Pick the project from your briefing with the richest probes and "
+            "go deep: what it does, the hardest technical decision, what "
+            "broke or nearly broke, what they'd redo. Use the STAR shape — "
+            "situation, task, action, result — and pull them back to their "
+            "own actions ('what did YOU do') whenever they drift to 'we'."
+        ),
+        stop_secs=2.5,
+        max_minutes=10,
+    ),
+    Stage(
+        name="cross_exam",
+        goal=(
+            "Cross-examine the claims in your briefing: pick two probes from "
+            "different items and press them. Challenge one design choice "
+            "against its obvious alternative and one claim's substance. Stay "
+            "fair and warm — the goal is depth, not gotchas."
+        ),
+        stop_secs=2.5,
+        max_minutes=6,
+    ),
+    Stage(
+        name="wrapup",
+        goal=(
+            "Thank them, mention the written report, and close warmly in "
+            "under thirty seconds."
+        ),
+        stop_secs=0.8,
+        max_minutes=1,
+    ),
+)
+
+
 @dataclass
 class StageManager:
     stages: tuple[Stage, ...] = DSA_LOOP

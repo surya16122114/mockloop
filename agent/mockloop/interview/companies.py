@@ -88,7 +88,7 @@ DEFAULT_PERSONA = "bigtech"
 
 LEVELS = ("L3 · New grad / SDE I", "L4 · SDE II", "L5 · Senior")
 ROLES = ("Backend", "Frontend", "Full-stack", "ML")
-MODES = ("dsa", "rapid")
+MODES = ("dsa", "rapid", "behavioral")
 
 
 @dataclass(frozen=True)
