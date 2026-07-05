@@ -76,7 +76,7 @@ Rules:
 
 class Evaluator:
     def __init__(self):
-        self.provider = "anthropic" if config.ANTHROPIC_API_KEY else "openai"
+        self.provider = config.LLM_PROVIDER
 
     async def score_interview(
         self, transcript: list[dict], case: str
@@ -87,6 +87,8 @@ class Evaluator:
         case = f"{case}\n\nTranscript:\n{transcript_text}"
         if self.provider == "anthropic":
             return await self._score_anthropic(case)
+        if self.provider == "google":
+            return await self._score_google(case)
         return await self._score_openai(case)
 
     async def _score_anthropic(self, case: str) -> InterviewReport:
@@ -101,6 +103,25 @@ class Evaluator:
             output_format=InterviewReport,
         )
         return response.parsed_output
+
+    async def _score_google(self, case: str) -> InterviewReport:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=config.GOOGLE_API_KEY)
+        response = await client.aio.models.generate_content(
+            model=config.GEMINI_EVALUATOR_MODEL,
+            contents=case,
+            config=types.GenerateContentConfig(
+                system_instruction=RUBRIC,
+                response_mime_type="application/json",
+                response_schema=InterviewReport,
+            ),
+        )
+        report = response.parsed
+        if not isinstance(report, InterviewReport):
+            raise RuntimeError("evaluator returned no parsed report (blocked?)")
+        return report
 
     async def _score_openai(self, case: str) -> InterviewReport:
         from openai import AsyncOpenAI
@@ -119,8 +140,10 @@ class Evaluator:
         return report
 
 
-def save_report(session_id: str, report: InterviewReport, case: str) -> Path:
-    reports_dir = Path(config.REPORTS_DIR)
+def save_report(
+    session_id: str, report: InterviewReport, case: str, user_id: str
+) -> Path:
+    reports_dir = Path(config.REPORTS_DIR) / user_id
     reports_dir.mkdir(parents=True, exist_ok=True)
     path = reports_dir / f"{session_id}.json"
     payload = {"case": case, "report": report.model_dump()}

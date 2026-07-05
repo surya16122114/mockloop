@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Voice-first AI mock interviewer: full-duplex voice loop, interview state machine, rubric evaluator"
 requires-python = ">=3.11"
 dependencies = [
-    "pipecat-ai[anthropic,cartesia,deepgram,livekit,silero]",
+    "pipecat-ai[anthropic,cartesia,deepgram,google,livekit,silero]",
     "anthropic",
     "fastapi",
     "uvicorn",

@@ -35,6 +35,12 @@ present, and anything missing falls back to OpenAI — so a single
 Expect noticeably snappier turn-taking on the premium path — segmented OpenAI
 STT adds latency versus Deepgram's word-level streaming.
 
+A third LLM path targets Gemini: with `GEMINI_API_KEY` set (or
+`LLM_PROVIDER=google` pinned), the interviewer runs on `gemini-2.5-flash` and
+the evaluator on `gemini-2.5-pro` structured outputs — models overridable via
+`GEMINI_INTERVIEWER_MODEL` / `GEMINI_EVALUATOR_MODEL`. Auto-resolution order is
+anthropic > google > openai; the deployed app pins `LLM_PROVIDER=google`.
+
 ## Architecture
 
 ```

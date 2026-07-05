@@ -150,6 +150,15 @@ def _make_llm():
                 max_tokens=1024,
             ),
         )
+    if config.LLM_PROVIDER == "google":
+        from pipecat.services.google.llm import GoogleLLMService
+
+        # Latency path: pipecat disables Gemini thinking where possible when
+        # no thinking config is given.
+        return GoogleLLMService(
+            api_key=config.GOOGLE_API_KEY,
+            settings=GoogleLLMService.Settings(model=config.GEMINI_INTERVIEWER_MODEL),
+        )
     from pipecat.services.openai.llm import OpenAILLMService
 
     return OpenAILLMService(
@@ -163,13 +172,14 @@ async def run_interview(
     bot_token: str,
     session_id: str,
     cfg: SessionConfig | None = None,
+    user_id: str = "local",
 ) -> None:
     cfg = cfg or SessionConfig()
     question: Question | None = None
     concepts: list[Concept] | None = None
     briefing: str | None = None
     if cfg.mode == "behavioral":
-        graph = load_claims()
+        graph = load_claims(user_id)
         if graph is None:
             raise RuntimeError("behavioral mode requires an uploaded resume")
         briefing = claims_briefing(graph)
@@ -304,7 +314,7 @@ async def run_interview(
             return
         try:
             report = await Evaluator().score_interview(transcript, case)
-            path = save_report(session_id, report, case)
+            path = save_report(session_id, report, case, user_id)
             logger.info(f"[{session_id}] report written to {path}")
         except Exception:
             logger.exception(f"[{session_id}] evaluator failed")

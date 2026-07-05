@@ -14,7 +14,10 @@ from pydantic import BaseModel, Field
 from mockloop import config
 
 PROFILE_DIR = Path(__file__).parent.parent / "profile"
-CLAIMS_PATH = PROFILE_DIR / "claims.json"
+
+
+def _claims_path(user_id: str) -> Path:
+    return PROFILE_DIR / user_id / "claims.json"
 
 
 class ProjectClaim(BaseModel):
@@ -75,7 +78,7 @@ def extract_text(path: Path) -> str:
 
 
 async def extract_claims(resume_text: str) -> ClaimsGraph:
-    if config.ANTHROPIC_API_KEY:
+    if config.LLM_PROVIDER == "anthropic":
         from anthropic import AsyncAnthropic
 
         response = await AsyncAnthropic().messages.parse(
@@ -87,6 +90,25 @@ async def extract_claims(resume_text: str) -> ClaimsGraph:
             output_format=ClaimsGraph,
         )
         return response.parsed_output
+
+    if config.LLM_PROVIDER == "google":
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=config.GOOGLE_API_KEY)
+        response = await client.aio.models.generate_content(
+            model=config.GEMINI_EVALUATOR_MODEL,
+            contents=resume_text,
+            config=types.GenerateContentConfig(
+                system_instruction=EXTRACTOR_PROMPT,
+                response_mime_type="application/json",
+                response_schema=ClaimsGraph,
+            ),
+        )
+        graph = response.parsed
+        if not isinstance(graph, ClaimsGraph):
+            raise RuntimeError("claims extraction returned nothing (blocked?)")
+        return graph
 
     from openai import AsyncOpenAI
 
@@ -104,16 +126,18 @@ async def extract_claims(resume_text: str) -> ClaimsGraph:
     return graph
 
 
-def save_claims(graph: ClaimsGraph) -> Path:
-    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-    CLAIMS_PATH.write_text(json.dumps(graph.model_dump(), indent=2))
-    return CLAIMS_PATH
+def save_claims(graph: ClaimsGraph, user_id: str) -> Path:
+    path = _claims_path(user_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(graph.model_dump(), indent=2))
+    return path
 
 
-def load_claims() -> ClaimsGraph | None:
-    if not CLAIMS_PATH.exists():
+def load_claims(user_id: str) -> ClaimsGraph | None:
+    path = _claims_path(user_id)
+    if not path.exists():
         return None
-    return ClaimsGraph.model_validate(json.loads(CLAIMS_PATH.read_text()))
+    return ClaimsGraph.model_validate(json.loads(path.read_text()))
 
 
 def claims_briefing(graph: ClaimsGraph) -> str:

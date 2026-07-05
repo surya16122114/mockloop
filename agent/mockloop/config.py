@@ -12,14 +12,19 @@ EVALUATOR_MODEL = os.getenv("EVALUATOR_MODEL", "claude-opus-4-8")
 RAPID_FIRE_MODEL = os.getenv("RAPID_FIRE_MODEL", "claude-haiku-4-5")
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
 DEEPGRAM_API_KEY = os.getenv("DEEPGRAM_API_KEY", "")
 CARTESIA_API_KEY = os.getenv("CARTESIA_API_KEY", "")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 
 # Per-component provider resolution: the premium stack (Claude + Deepgram +
 # Cartesia) is used when its key is present; anything missing falls back to
-# OpenAI so a single OPENAI_API_KEY runs the whole loop.
-LLM_PROVIDER = "anthropic" if ANTHROPIC_API_KEY else "openai"
+# OpenAI so a single OPENAI_API_KEY runs the whole loop. LLM_PROVIDER
+# (anthropic|google|openai) overrides resolution — the deployed app pins
+# LLM_PROVIDER=google.
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "").lower() or (
+    "anthropic" if ANTHROPIC_API_KEY else "google" if GOOGLE_API_KEY else "openai"
+)
 STT_PROVIDER = "deepgram" if DEEPGRAM_API_KEY else "openai"
 TTS_PROVIDER = "cartesia" if CARTESIA_API_KEY else "openai"
 
@@ -30,6 +35,11 @@ OPENAI_EVALUATOR_MODEL = os.getenv("OPENAI_EVALUATOR_MODEL", "gpt-5.5")
 OPENAI_STT_MODEL = os.getenv("OPENAI_STT_MODEL", "gpt-4o-mini-transcribe")
 OPENAI_TTS_MODEL = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
 OPENAI_TTS_VOICE = os.getenv("OPENAI_TTS_VOICE", "alloy")
+
+# Gemini models. Flash keeps the voice loop's TTFT budget; Pro takes the
+# async evaluator where judgment beats latency. Overridable to gemini-3-*.
+GEMINI_INTERVIEWER_MODEL = os.getenv("GEMINI_INTERVIEWER_MODEL", "gemini-2.5-flash")
+GEMINI_EVALUATOR_MODEL = os.getenv("GEMINI_EVALUATOR_MODEL", "gemini-2.5-pro")
 
 LIVEKIT_URL = os.getenv("LIVEKIT_URL", "ws://localhost:7880")
 LIVEKIT_API_KEY = os.getenv("LIVEKIT_API_KEY", "devkey")
